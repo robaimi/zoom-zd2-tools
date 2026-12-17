@@ -254,6 +254,10 @@
 
   <div id="browserWarn" class="warn-box hidden"></div>
 
+  <div class="card note" style="padding:0.85rem 1.1rem;">
+    <strong>Before starting:</strong> Close Zoom Guitar Lab, Zoom Effect Manager, or <code>zoom-zt2</code> (they hold exclusive access to the USB MIDI port). WebMIDI requires <strong>Chrome, Edge, or Opera</strong> over HTTPS (GitHub Pages) or <code>localhost</code>.
+  </div>
+
   <div class="card">
     <div class="row">
       <button id="readPedalBtn" class="primary">Read Pedal Effects</button>
@@ -318,7 +322,6 @@
   </div>
 
   <div class="card note">
-    <strong>Before connecting:</strong> Close Zoom Guitar Lab, Zoom Effect Manager, or <code>zoom-zt2</code> (they hold exclusive access to the USB MIDI port). WebMIDI requires <strong>Chrome, Edge, or Opera</strong> over HTTPS (GitHub Pages) or <code>localhost</code>.<br><br>
     <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool blocks duplicate Effect IDs against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug) and checks for existing filenames. If an install or uninstall succeeds, <strong>power-cycle your pedal</strong> so it re-indexes the new effect list. MS-50G+ / MS+ pedals are blocked here because they also require matching <code>.ZIC</code>/<code>.ZIR</code> files.<br><br>
     <strong>Credits &amp; disclosure:</strong> Protocol derived directly from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">mungewell/zoom-zt2</a>. Built with <strong>Gemini</strong>; source on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
