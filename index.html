@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zoom .ZD2 Expression-Pedal Parameter Control Patcher</title>
+<title>Add Expression-Pedal Control to Any Zoom .ZD2</title>
+<meta name="description" content="Turn any Zoom .ZD2 effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed. Runs locally in your browser.">
 <style>
   :root {
     --bg: #111317;
@@ -165,8 +166,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Zoom .ZD2 Expression-Pedal Parameter Control Patcher</h1>
-  <p class="sub">Use your Zoom G1X FOUR expression pedal to control effects parameters without taking up one of the 5 patch effects slots. Patches your existing <code>.ZD2</code> effect to bind the pedal to a parameter. Runs locally in your browser. Nothing is uploaded.</p>
+  <h1>Add Expression-Pedal Control to Any Zoom .ZD2</h1>
+  <p class="sub">Turn any Zoom <code>.ZD2</code> effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed. Verified on G1X FOUR (likely works on other expression-equipped <code>.ZD2</code> pedals). Runs locally in your browser; nothing is uploaded.</p>
 
   <div class="card">
     <div id="drop" class="drop">
@@ -193,13 +194,14 @@
       <div>
         <label class="field" for="newId">Effect ID (auto-generated)</label>
         <input id="newId" type="text" maxlength="10">
-        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>) clear of all stock effects. Leave as-is unless installing two copies of the same effect + parameter.</div>
+        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>) clear of all stock effects and your previously downloaded IDs.</div>
         <div style="margin-top:0.4rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
           <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
             <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
             Optional: check against FLST_SEQ.ZT2
           </label>
           <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+          <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
         </div>
       </div>
     </div>
@@ -219,7 +221,7 @@
 
     <label class="check">
       <input id="forceFlags" type="checkbox" checked>
-      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR
+      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR (uncheck for other pedals)
     </label>
 
     <button id="patchBtn" class="primary">Download Patched .ZD2</button>
@@ -400,40 +402,114 @@ function parseFlstIds(bytes) {
   return ids;
 }
 
-function suggestEffectId(origId, paramName, usedIds) {
+function suggestEffectId(origId, paramName, usedIds, group = 0x0B) {
+  const base = (((group & 0xFF) << 24) | 0x00001000) >>> 0;
   const seed = enc.encode(`${origId.toString(16).padStart(8, "0")}:${normName(paramName)}`);
   let slot = (crc32(seed, 0, seed.length) >>> 0) % 0x7000;
-  let cand = (0x0B001000 + slot) >>> 0;
+  let cand = (base + slot) >>> 0;
   if (usedIds && usedIds.size) {
     for (let k = 0; k < 0x7000; k++) {
       if (!usedIds.has(cand)) return cand;
       slot = (slot + 1) % 0x7000;
-      cand = (0x0B001000 + slot) >>> 0;
+      cand = (base + slot) >>> 0;
     }
   }
   return cand;
 }
 
+const USED_IDS_KEY = "zoom_zd2_used_ids_v1";
+
+function loadSavedIds() {
+  const m = new Map();
+  try {
+    const raw = localStorage.getItem(USED_IDS_KEY);
+    if (!raw) return m;
+    const obj = JSON.parse(raw);
+    for (const [hex, info] of Object.entries(obj)) {
+      const n = parseInt(hex, 16) >>> 0;
+      if (!Number.isNaN(n) && info && typeof info === "object") {
+        m.set(n, { file: String(info.file || ""), key: String(info.key || "") });
+      }
+    }
+  } catch {}
+  return m;
+}
+
+function persistSavedIds(map) {
+  try {
+    const obj = {};
+    for (const [n, info] of map.entries()) {
+      obj["0x" + n.toString(16).padStart(8, "0")] = info;
+    }
+    localStorage.setItem(USED_IDS_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
 let loaded = null;
 let flstIds = new Map();
+let savedIds = loadSavedIds();
 let userEditedId = false;
+
+function currentPairKey() {
+  if (!loaded) return "";
+  const picked = document.querySelector('input[name="targetParam"]:checked');
+  const idx = picked ? parseInt(picked.value, 10) : 0;
+  return `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[idx] || "")}`;
+}
+
+function buildBlockedIds(pairKey) {
+  const blocked = new Set(flstIds.keys());
+  for (const [id, info] of savedIds.entries()) {
+    if (!pairKey || info.key !== pairKey) blocked.add(id);
+  }
+  return blocked;
+}
 
 function updateFlstCheckStatus() {
   const st = document.getElementById("flstStatus");
-  if (!flstIds.size) { st.textContent = ""; return; }
+  const clearBtn = document.getElementById("clearHistoryBtn");
+  if (savedIds.size) {
+    clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
+    clearBtn.classList.remove("hidden");
+  } else {
+    clearBtn.classList.add("hidden");
+  }
+
   const idVal = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
   if (Number.isNaN(idVal)) { st.textContent = ""; return; }
+  const pairKey = currentPairKey();
+
   if (flstIds.has(idVal)) {
     st.style.color = "var(--err)";
-    st.textContent = `⚠ Collides with ${flstIds.get(idVal)}`;
-  } else {
+    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in FLST_SEQ.ZT2`;
+  } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
+    st.style.color = "var(--warn)";
+    st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+  } else if (flstIds.size) {
     st.style.color = "var(--ok)";
-    st.textContent = `✓ Free (${flstIds.size} IDs checked)`;
+    st.textContent = `✓ Free (${flstIds.size} pedal IDs checked)`;
+  } else if (savedIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+  } else {
+    st.textContent = "";
   }
 }
 
 document.getElementById("newId").addEventListener("input", () => {
   userEditedId = true;
+  updateFlstCheckStatus();
+});
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+  savedIds = new Map();
+  try { localStorage.removeItem(USED_IDS_KEY); } catch {}
+  if (loaded && !userEditedId) {
+    const picked = document.querySelector('input[name="targetParam"]:checked');
+    const idx = picked ? parseInt(picked.value, 10) : 0;
+    const sug = suggestEffectId(loaded.origId, loaded.elfNames[idx], buildBlockedIds(currentPairKey()));
+    document.getElementById("newId").value = "0x" + sug.toString(16).padStart(8, "0");
+  }
   updateFlstCheckStatus();
 });
 
@@ -445,7 +521,7 @@ document.getElementById("flstInput").addEventListener("change", e => {
     if (loaded && !userEditedId) {
       const picked = document.querySelector('input[name="targetParam"]:checked');
       const idx = picked ? parseInt(picked.value, 10) : 0;
-      const sug = suggestEffectId(loaded.origId, loaded.elfNames[idx], flstIds);
+      const sug = suggestEffectId(loaded.origId, loaded.elfNames[idx], buildBlockedIds(currentPairKey()));
       document.getElementById("newId").value = "0x" + sug.toString(16).padStart(8, "0");
     }
     updateFlstCheckStatus();
@@ -496,10 +572,11 @@ function handleFile(file) {
         maxInput.value = String(nativeMax);
         maxHint.textContent = `Native max for ${elfNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
         if (!userEditedId) {
-          const sugId = suggestEffectId(origId, elfNames[idx], flstIds);
+          const pk = `${origId.toString(16).padStart(8, "0")}:${normName(elfNames[idx])}`;
+          const sugId = suggestEffectId(origId, elfNames[idx], buildBlockedIds(pk));
           document.getElementById("newId").value = "0x" + sugId.toString(16).padStart(8, "0");
-          updateFlstCheckStatus();
         }
+        updateFlstCheckStatus();
       }
 
       elfNames.forEach((name, i) => {
@@ -615,6 +692,11 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     a.download = outFile;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+
+    const pairKey = `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[targetIdx])}`;
+    savedIds.set(newId, { file: outFile, key: pairKey });
+    persistSavedIds(savedIds);
+    updateFlstCheckStatus();
 
     const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
     stEl.className = "status ok";

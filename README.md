@@ -1,6 +1,6 @@
 # Zoom ZD2 Tools
 
-**Use your Zoom G1X FOUR expression pedal to control a parameter on any effect without using one of your 5 patch slots.**
+**Turn any Zoom `.ZD2` effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed.**
 
 Normally, adding a volume pedal or expression control on a G1X FOUR takes one of the five effect slots. This tool converts a non-pedal `.ZD2` effect file (for example, `RACKCOMP.ZD2`) into a **PEDAL-category** effect so the expression pedal directly sweeps one of its parameters (like `VOL`) e.g. giving you a compressor **and** a volume pedal in a single slot. You can also lower the parameter's maximum value to set the toe-down ceiling.  Firmware still limits you to **one PEDAL-category effect per patch** and **one expression-controlled parameter per effect.**  
 

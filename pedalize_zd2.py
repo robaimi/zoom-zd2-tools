@@ -210,17 +210,23 @@ def parse_flst_ids(data: bytes) -> dict[int, str]:
     return ids
 
 
-def suggest_effect_id(orig_id: int, param_name: str, used_ids: set[int] | None = None) -> int:
-    # Deterministic custom range 0x0b001000..0x0b007fff (28,672 slots; clear of all stock 0x0b000010..0x0b000100)
+def suggest_effect_id(
+    orig_id: int,
+    param_name: str,
+    used_ids: set[int] | None = None,
+    group: int = PEDAL_GROUP,
+) -> int:
+    # Deterministic custom range 0x<group>001000..0x<group>007fff (28,672 slots; clear of stock IDs)
+    base = ((group & 0xFF) << 24) | 0x00001000
     seed = f"{orig_id:08x}:{_norm_name(param_name)}".encode("utf-8")
     slot = (zlib.crc32(seed) & 0xFFFFFFFF) % 0x7000
-    cand = 0x0B001000 + slot
+    cand = base + slot
     if used_ids:
         for _ in range(0x7000):
             if cand not in used_ids:
                 return cand
             slot = (slot + 1) % 0x7000
-            cand = 0x0B001000 + slot
+            cand = base + slot
     return cand
 
 
