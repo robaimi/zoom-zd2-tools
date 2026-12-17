@@ -74,7 +74,7 @@
     margin-bottom: 1rem;
   }
   @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
-  input[type="text"], select {
+  input[type="text"], input[type="number"], select {
     width: 100%;
     background: #12151b;
     color: var(--text);
@@ -84,9 +84,15 @@
     font-size: 0.95rem;
     font-family: var(--mono);
   }
-  input[type="text"]:focus, select:focus {
+  input[type="text"]:focus, input[type="number"]:focus, select:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  .hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.3rem;
+    line-height: 1.4;
   }
   .param-list {
     display: grid;
@@ -176,21 +182,32 @@
 
     <label class="field">Parameter to bind to expression pedal</label>
     <div id="paramList" class="param-list"></div>
+    <div class="hint" style="margin-top:-0.65rem;margin-bottom:1rem;">Choose one parameter — the G1X FOUR firmware only sweeps a single parameter per effect, linearly from 0 to its maximum.</div>
 
     <div class="grid">
       <div>
         <label class="field" for="displayName">New Display Name (max 10 ASCII)</label>
         <input id="displayName" type="text" maxlength="10">
+        <div class="hint">Shown on the pedal LCD under the PEDAL category.</div>
       </div>
       <div>
         <label class="field" for="newId">New Effect ID (group 0x0b, byte 2 = 0x00)</label>
         <input id="newId" type="text" maxlength="10">
+        <div class="hint">Must be unique in <code>FLST_SEQ.ZT2</code>; duplicate IDs break the effect list.</div>
       </div>
     </div>
 
-    <div style="margin-bottom:1rem;">
-      <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
-      <input id="outFile" type="text" maxlength="16">
+    <div class="grid">
+      <div>
+        <label class="field" for="maxVal">Max Value (Toe-Down Ceiling)</label>
+        <input id="maxVal" type="number" min="1" step="1">
+        <div id="maxHint" class="hint">Lowering caps both the toe-down sweep and the knob maximum.</div>
+      </div>
+      <div>
+        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+        <input id="outFile" type="text" maxlength="16">
+        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>PDL_RCMP.ZD2</code>).</div>
+      </div>
     </div>
 
     <label class="check">
@@ -359,6 +376,17 @@ function handleFile(file) {
       let defaultPick = paramNames.findIndex(n => n.toUpperCase() === "VOL");
       if (defaultPick === -1) defaultPick = 0;
 
+      const maxInput = document.getElementById("maxVal");
+      const maxHint = document.getElementById("maxHint");
+      function syncMaxForParam(idx) {
+        const recOff = tableOff + idx * 56;
+        const nativeMax = readU32(raw, recOff + 12);
+        maxInput.min = "1";
+        maxInput.max = String(nativeMax);
+        maxInput.value = String(nativeMax);
+        maxHint.textContent = `Native max for ${paramNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
+      }
+
       paramNames.forEach((name, i) => {
         const recOff = tableOff + i * 56;
         const maxVal = readU32(raw, recOff + 12);
@@ -371,8 +399,10 @@ function handleFile(file) {
           `<span class="param-name">${name}</span>` +
           `<span class="param-info">slot ${i + 1} · 0–${maxVal} · def ${defVal} · flags 0x${flags.toString(16).padStart(2, "0")}</span>` +
           ((flags & 0x40) ? `<span class="badge">PEDAL</span>` : "");
+        row.querySelector("input").addEventListener("change", () => syncMaxForParam(i));
         listEl.appendChild(row);
       });
+      syncMaxForParam(defaultPick);
 
       const sugName = `PDL ${origName}`.slice(0, 10).trim();
       const sugId = (0x0B000100 | (origId & 0xFF)) >>> 0;
@@ -411,6 +441,13 @@ document.getElementById("patchBtn").addEventListener("click", () => {
       throw new Error("Byte 2 of Effect ID must be 0x00 for G1X FOUR visibility.");
     }
 
+    const targetRecOff = loaded.tableOff + targetIdx * 56;
+    const nativeMax = readU32(loaded.raw, targetRecOff + 12);
+    const desiredMax = parseInt(document.getElementById("maxVal").value, 10);
+    if (Number.isNaN(desiredMax) || desiredMax < 1 || desiredMax > nativeMax) {
+      throw new Error(`Max Value must be between 1 and ${nativeMax} for ${loaded.paramNames[targetIdx]}.`);
+    }
+
     const outFile = document.getElementById("outFile").value.trim() || "PDL_FX.ZD2";
     const out = new Uint8Array(loaded.raw);
 
@@ -430,9 +467,18 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     out.set(tagBytes, infoIdx + 12);
 
     for (let i = 0; i < loaded.paramNames.length; i++) {
-      const flagOff = loaded.tableOff + i * 56 + 0x30;
-      if (i === targetIdx) out[flagOff] |= 0x40;
-      else out[flagOff] &= ~0x40;
+      const recOff = loaded.tableOff + i * 56;
+      const flagOff = recOff + 0x30;
+      if (i === targetIdx) {
+        out[flagOff] |= 0x40;
+        if (desiredMax < nativeMax) {
+          writeU32(out, recOff + 12, desiredMax);
+          if (readU32(out, recOff + 16) > desiredMax) writeU32(out, recOff + 16, desiredMax);
+          if (readU32(out, recOff + 20) > desiredMax) writeU32(out, recOff + 20, desiredMax);
+        }
+      } else {
+        out[flagOff] &= ~0x40;
+      }
     }
 
     const needle = new Uint8Array(16);

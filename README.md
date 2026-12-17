@@ -10,10 +10,12 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
 ## Tools Included
 
 1. **Browser Patcher (`index.html`)** — Drag in a `.ZD2` file, pick the parameter to bind to the expression pedal, edit the display name/ID if desired, and download the patched `.ZD2`. Runs 100% locally in JavaScript.
-2. **Python CLI (`pedalize_zd2.py`)** — Standalone, stdlib-only (zero dependencies):
+2. **Python CLI (`pedalize_zd2.py`)** — Standalone, stdlib-only (zero dependencies). Run with just a `.ZD2` file for interactive prompts (shows parameters and ranges), or pass flags for non-interactive use:
    ```sh
+   python3 pedalize_zd2.py RACKCOMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 --list
    python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
+   python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
    ```
 
 ## Installing the Patched `.ZD2`
@@ -24,7 +26,7 @@ Install the patched `.ZD2` onto your pedal using [`zoom-zt2`](https://github.com
 
 - **Verified on hardware (Zoom G1X FOUR):**
   - `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). `VOL` sweeps cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
-  - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
+  - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
 - **Confirmed G1X FOUR firmware limits & gotchas:**
   - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
   - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.

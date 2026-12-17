@@ -82,6 +82,7 @@ def pedalize_zd2(
     display_name: str,
     new_id: int,
     force_g1x_flags: bool = True,
+    max_val: int | None = None,
 ) -> bytes:
     if raw[:4] != b"ZDLF":
         raise ValueError("Not a valid .ZD2 (ZDLF) file")
@@ -116,11 +117,22 @@ def pedalize_zd2(
         raise ValueError("INFO chunk not found")
     out[info_idx + 12 : info_idx + 24] = b"PDLPEDAL\x00\x00\x00\x00"
 
-    # 4. ELF 56-byte parameter table: set bit 0x40 on target param flags (+0x30)
+    # 4. ELF 56-byte parameter table: set bit 0x40 on target param flags (+0x30) and optional max ceiling
     for i in range(len(param_names)):
-        flag_off = table_off + i * 56 + 0x30
+        rec_off = table_off + i * 56
+        flag_off = rec_off + 0x30
         if i == target_idx:
             out[flag_off] |= 0x40
+            if max_val is not None:
+                orig_max, orig_def, orig_14 = struct.unpack_from("<3I", out, rec_off + 12)
+                if max_val < 1 or max_val > orig_max:
+                    raise ValueError(f"--max must be between 1 and {orig_max} for '{param_names[i]}' (got {max_val})")
+                if max_val < orig_max:
+                    struct.pack_into("<I", out, rec_off + 12, max_val)
+                    if orig_def > max_val:
+                        struct.pack_into("<I", out, rec_off + 16, max_val)
+                    if orig_14 > max_val:
+                        struct.pack_into("<I", out, rec_off + 20, max_val)
         else:
             out[flag_off] &= ~0x40
 
@@ -143,15 +155,30 @@ def pedalize_zd2(
     return bytes(out)
 
 
+def print_param_table(input_path: str, raw: bytes, param_names: list[str], table_off: int) -> list[tuple[str, int, int, int]]:
+    fx_id = struct.unpack_from("<I", raw, 0x60)[0]
+    fx_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
+    print(f"{os.path.basename(input_path)}  name='{fx_name}'  id=0x{fx_id:08x}")
+    rows = []
+    for i, pname in enumerate(param_names):
+        pmax, pdef = struct.unpack_from("<II", raw, table_off + i * 56 + 12)
+        flags = raw[table_off + i * 56 + 0x30]
+        pdl = " [PEDAL]" if (flags & 0x40) else ""
+        print(f"  {i + 1}. {pname:10s}  range=0-{pmax:<4d}  default={pdef:<4d}  flags=0x{flags:02x}{pdl}")
+        rows.append((pname, pmax, pdef, flags))
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Bind the Zoom G1X/B1X/A1X FOUR expression pedal to any parameter of a .ZD2 effect."
     )
     parser.add_argument("input", help="Source .ZD2 effect file")
     parser.add_argument("-l", "--list", action="store_true", help="List available parameters and exit")
-    parser.add_argument("-p", "--param", help="Parameter name to bind to the expression pedal (e.g. VOL, Mix, Gain)")
+    parser.add_argument("-p", "--param", help="Parameter name to bind to the expression pedal (omit for interactive mode)")
     parser.add_argument("-n", "--name", help="New display name (max 10 ASCII chars, e.g. 'PDL RComp')")
     parser.add_argument("--id", help="New unique 32-bit hex ID in group 0x0b (e.g. 0x0b0001f0)")
+    parser.add_argument("--max", type=int, dest="max_val", help="Optional lower maximum (caps both toe-down sweep and knob ceiling)")
     parser.add_argument("-o", "--output", help="Output .ZD2 filename (<= 8.3 recommended, e.g. PDL_RCMP.ZD2)")
     parser.add_argument("--keep-flags", action="store_true", help="Do not overwrite header bytes 0x0C..0x1F")
     args = parser.parse_args()
@@ -160,39 +187,102 @@ def main() -> None:
         raw = f.read()
 
     param_names = parse_prme_names(raw)
-    if args.list:
-        fx_id = struct.unpack_from("<I", raw, 0x60)[0]
-        fx_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
-        table_off = find_elf_param_table(raw, param_names)
-        print(f"{os.path.basename(args.input)}  name='{fx_name}'  id=0x{fx_id:08x}")
-        for i, pname in enumerate(param_names):
-            pmax, pdef = struct.unpack_from("<II", raw, table_off + i * 56 + 12)
-            flags = raw[table_off + i * 56 + 0x30]
-            pdl = " [PEDAL]" if (flags & 0x40) else ""
-            print(f"  {i + 1}. {pname:10s}  max={pmax:<4d}  default={pdef:<4d}  flags=0x{flags:02x}{pdl}")
-        return
+    table_off = find_elf_param_table(raw, param_names)
 
-    if not args.param:
-        sys.exit("Error: --param is required (or use --list to inspect parameters)")
+    if args.list:
+        print_param_table(args.input, raw, param_names, table_off)
+        return
 
     orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
     orig_id = struct.unpack_from("<I", raw, 0x60)[0]
-    display_name = args.name or f"PDL {orig_name}"[:10]
-    new_id = int(args.id, 16) if args.id else (0x0B000100 | (orig_id & 0xFF))
-    output_path = args.output or f"PDL_{os.path.basename(args.input)}"
+    sug_name = f"PDL {orig_name}"[:10].strip()
+    sug_id = 0x0B000100 | (orig_id & 0xFF)
+    stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
+    sug_out = f"PDL_{stem}"[:8].upper() + ".ZD2"
+
+    param_name = args.param
+    max_val = args.max_val
+    display_name = args.name
+    new_id = int(args.id, 16) if args.id else None
+    output_path = args.output
+
+    if not param_name:
+        if not sys.stdin.isatty():
+            sys.exit("Error: --param is required in non-interactive mode (or use --list to inspect parameters)")
+        try:
+            rows = print_param_table(args.input, raw, param_names, table_off)
+            print("Note: Patched effect is placed in PEDAL category (0x0b); 1 parameter per effect, 1 PEDAL effect per patch.\n")
+            default_idx = next((i for i, (n, *_) in enumerate(rows) if n.upper() == "VOL"), 0)
+            while True:
+                choice = input(f"Parameter to bind [1-{len(rows)} or name, default {default_idx + 1} ({rows[default_idx][0]})]: ").strip()
+                if not choice:
+                    picked_idx = default_idx
+                    break
+                if choice.isdigit() and 1 <= int(choice) <= len(rows):
+                    picked_idx = int(choice) - 1
+                    break
+                match = next((i for i, (n, *_) in enumerate(rows) if n.lower() == choice.lower()), None)
+                if match is not None:
+                    picked_idx = match
+                    break
+                print(f"  Invalid choice '{choice}'. Enter 1-{len(rows)} or a parameter name.")
+
+            param_name, native_max, _, _ = rows[picked_idx]
+
+            if max_val is None:
+                while True:
+                    m_in = input(f"Max value / toe-down ceiling [1-{native_max}, Enter for {native_max}]: ").strip()
+                    if not m_in:
+                        break
+                    if m_in.isdigit() and 1 <= int(m_in) <= native_max:
+                        if int(m_in) < native_max:
+                            max_val = int(m_in)
+                        break
+                    print(f"  Enter a whole number between 1 and {native_max} (or press Enter).")
+
+            if not display_name:
+                d_in = input(f"Display name (max 10 ASCII) [{sug_name}]: ").strip()
+                display_name = (d_in or sug_name)[:10]
+
+            if new_id is None:
+                while True:
+                    i_in = input(f"Effect ID (unique in FLST_SEQ.ZT2, 0x0b00XXXX) [0x{sug_id:08x}]: ").strip()
+                    if not i_in:
+                        new_id = sug_id
+                        break
+                    try:
+                        cand = int(i_in, 16)
+                        if (cand >> 24) == PEDAL_GROUP and ((cand >> 16) & 0xFF) == 0:
+                            new_id = cand
+                            break
+                        print("  ID must be in group 0x0b with byte 2 = 0x00 (e.g. 0x0b0001f0).")
+                    except ValueError:
+                        print("  Enter a hex ID like 0x0b0001f0 (or press Enter).")
+
+            if not output_path:
+                o_in = input(f"Output filename [{sug_out}]: ").strip()
+                output_path = o_in or sug_out
+        except (KeyboardInterrupt, EOFError):
+            sys.exit("\nCancelled.")
+    else:
+        display_name = display_name or sug_name
+        new_id = new_id if new_id is not None else sug_id
+        output_path = output_path or sug_out
 
     patched = pedalize_zd2(
         raw,
-        param_name=args.param,
+        param_name=param_name,
         display_name=display_name,
         new_id=new_id,
         force_g1x_flags=not args.keep_flags,
+        max_val=max_val,
     )
     with open(output_path, "wb") as f:
         f.write(patched)
 
     crc = struct.unpack_from("<I", patched, 8)[0]
-    print(f"Wrote {output_path} ({len(patched)} B) | '{display_name}' | id=0x{new_id:08x} | pedal='{args.param}' | crc=0x{crc:08x}")
+    max_note = f" | max={max_val}" if max_val is not None else ""
+    print(f"Wrote {output_path} ({len(patched)} B) | '{display_name}' | id=0x{new_id:08x} | pedal='{param_name}'{max_note} | crc=0x{crc:08x}")
 
 
 if __name__ == "__main__":
