@@ -17,6 +17,8 @@
     --accent-hover: #6cb0ff;
     --btn-text: #0b0e14;
     --ok: #38c172;
+    --ok-bg: rgba(56, 193, 114, 0.1);
+    --ok-border: rgba(56, 193, 114, 0.35);
     --warn: #f59e0b;
     --warn-bg: rgba(245, 158, 11, 0.1);
     --warn-border: rgba(245, 158, 11, 0.4);
@@ -36,6 +38,8 @@
       --accent-hover: #0550ae;
       --btn-text: #ffffff;
       --ok: #1a7f37;
+      --ok-bg: #dafbe1;
+      --ok-border: #4ac26b;
       --warn: #9a6700;
       --warn-bg: #fff8c5;
       --warn-border: #d4a72c;
@@ -116,6 +120,50 @@
     padding: 0.65rem 0.85rem;
     font-size: 0.84rem;
     margin-bottom: 1rem;
+  }
+  .ok-box {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    color: var(--ok);
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.84rem;
+    margin-bottom: 1rem;
+  }
+  details.adv {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    margin-bottom: 1rem;
+    background: var(--surface);
+  }
+  details.adv summary {
+    cursor: pointer;
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    user-select: none;
+  }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary::before {
+    content: "\25B8";
+    display: inline-block;
+    transition: transform 0.15s;
+    color: var(--muted);
+  }
+  details.adv[open] summary::before { transform: rotate(90deg); }
+  details.adv summary .adv-badge {
+    margin-left: auto;
+    font-size: 0.78rem;
+  }
+  details.adv .adv-body {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
   }
   label.field {
     display: block;
@@ -238,6 +286,7 @@
   <div id="editor" class="card hidden">
     <div id="meta" class="meta"></div>
     <div id="warnBox" class="warn-box hidden"></div>
+    <div id="compatNote" class="ok-box hidden"></div>
 
     <div class="grid">
       <div>
@@ -259,10 +308,22 @@
         <div class="hint">Leave as-is to preserve the original name on the pedal LCD.</div>
       </div>
       <div>
+        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+        <input id="outFile" type="text" maxlength="16">
+        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>AG_PUSL.ZD2</code>).</div>
+      </div>
+    </div>
+
+    <details id="idDetails" class="adv">
+      <summary>
+        <span>Effect ID (for saving offline): <b id="idSummaryVal" style="color:var(--text);">—</b></span>
+        <span id="idSummaryBadge" class="adv-badge">auto-checked on Install</span>
+      </summary>
+      <div class="adv-body">
         <label class="field" for="newId">Effect ID</label>
         <input id="newId" type="text" maxlength="10">
-        <div id="idHint" class="hint">Keeps the original ID if safe; otherwise auto-picks a collision-free ID in <code>0x&lt;grp&gt;001000</code>–<code>0x&lt;grp&gt;007fff</code>.</div>
-        <div style="margin-top:0.4rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <div id="idHint" class="hint">Checked and auto-renumbered on Install to Pedal. Only needed when saving a file for offline install.</div>
+        <div style="margin-top:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
           <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
             <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
             Optional: check against FLST_SEQ.ZT2
@@ -271,16 +332,7 @@
           <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
         </div>
       </div>
-    </div>
-
-    <div class="grid">
-      <div>
-        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
-        <input id="outFile" type="text" maxlength="16">
-        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>AG_PUSL.ZD2</code>).</div>
-      </div>
-      <div></div>
-    </div>
+    </details>
 
     <div class="btn-row">
       <button id="portBtn" class="primary">Download Adapted .ZD2</button>
@@ -444,10 +496,65 @@ function suggestPortId(origId, targetGroup, targetKey, usedIds) {
   return { id: cand, reason: reasons.join("; ") };
 }
 
-function compatibilityWarnings(raw, fileName, targetKey) {
+function describeZd2Compatibility(raw) {
+  const b0 = raw[0x0C];
+  const b1 = raw[0x0D];
+  const guitar = Boolean(raw[0x10] & 0x01);
+  const acoustic = Boolean(raw[0x12] & 0x01);
+  const bass = Boolean(raw[0x14] & 0x01);
+  const labels = [];
+
+  if (b0 & 0x02) {
+    let any = false;
+    if (guitar) { labels.push("G1/G1X FOUR"); any = true; }
+    if (acoustic) { labels.push("A1/A1X FOUR"); any = true; }
+    if (bass) { labels.push("B1/B1X FOUR"); any = true; }
+    if (!any) labels.push("FOUR-series");
+  }
+  if (b0 & 0x01) {
+    let any = false;
+    if (guitar) { labels.push("G3n/G3Xn/G5n"); any = true; }
+    if (bass) { labels.push("B3n"); any = true; }
+    if (!any) labels.push("n-series");
+  }
+  if (b0 & 0x04) labels.push("GCE-3");
+
+  const newer = [];
+  if (b0 & 0x08) newer.push("G6/G11/B6");
+  if (b0 & 0x20) newer.push("B2 FOUR");
+  if (b0 & 0x80) newer.push("MS-50G+/60B+/70CDR+");
+  if (b1 & 0x01) newer.push("MS-200D+");
+  if (b1 & 0x02) newer.push("MS-80IR+");
+
+  const hasFourOrN = Boolean(b0 & 0x03);
+  const incompatibleGen = newer.length > 0 && !hasFourOrN;
+  const allLabels = [...labels, ...newer];
+  return {
+    labels: allLabels,
+    summary: allLabels.length ? allLabels.join(", ") : "Unknown target flags",
+    incompatibleGen,
+    newer,
+  };
+}
+
+function isAlreadyCompatible(raw, origGroup, origId, targetKey, compat) {
+  if (compat && compat.incompatibleGen) return false;
+  const tgt = TARGETS[targetKey];
+  for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
+    if ((raw[0x0C + parseInt(relStr, 10)] & mask) !== mask) return false;
+  }
+  if (!tgt.groups.includes(origGroup)) return false;
+  if (tgt.requireB2Zero && (((origId >>> 16) & 0xFF) !== 0)) return false;
+  return true;
+}
+
+function compatibilityWarnings(raw, fileName, targetKey, compat) {
   const warns = [];
   const tgt = TARGETS[targetKey];
-  if (tgt.singleScreen) {
+  if (compat && compat.incompatibleGen) {
+    warns.push(`Built for ${compat.newer.join(" / ")}, which uses a newer DSP generation incompatible with FOUR/n-series pedals — cross-loading will not run on ${tgt.label}.`);
+  }
+  if (tgt.singleScreen && !(compat && compat.incompatibleGen)) {
     const nParams = parsePrmeParamCount(raw);
     const upper = fileName.toUpperCase();
     if (nParams > 4 && !upper.includes("1U")) {
@@ -535,7 +642,7 @@ function refreshSuggestions() {
   const targetKey = targetPedalSel.value;
   const grp = parseInt(targetGroupSel.value, 10);
 
-  const warns = compatibilityWarnings(loaded.raw, loaded.fileName, targetKey);
+  const warns = compatibilityWarnings(loaded.raw, loaded.fileName, targetKey, loaded.compat);
   const warnBox = document.getElementById("warnBox");
   if (warns.length) {
     warnBox.textContent = "Compatibility note: " + warns.join(" ");
@@ -544,10 +651,18 @@ function refreshSuggestions() {
     warnBox.classList.add("hidden");
   }
 
+  const compatNote = document.getElementById("compatNote");
+  if (isAlreadyCompatible(loaded.raw, loaded.origGroup, loaded.origId, targetKey, loaded.compat)) {
+    compatNote.textContent = `Already compatible with ${TARGETS[targetKey].label} — no header or category changes are required (you can still rename or install it directly).`;
+    compatNote.classList.remove("hidden");
+  } else {
+    compatNote.classList.add("hidden");
+  }
+
   if (!userEditedId) {
     const sug = suggestPortId(loaded.origId, grp, targetKey, buildBlockedIds(currentPortKey()));
     document.getElementById("newId").value = "0x" + sug.id.toString(16).padStart(8, "0");
-    document.getElementById("idHint").textContent = `Auto-selected (${sug.reason}).`;
+    document.getElementById("idHint").textContent = `Auto-selected (${sug.reason}). Checked and auto-renumbered on Install to Pedal.`;
   }
   updateIdStatus();
 }
@@ -555,6 +670,8 @@ function refreshSuggestions() {
 function updateIdStatus() {
   const st = document.getElementById("flstStatus");
   const clearBtn = document.getElementById("clearHistoryBtn");
+  const sumVal = document.getElementById("idSummaryVal");
+  const sumBadge = document.getElementById("idSummaryBadge");
   if (savedIds.size) {
     clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
     clearBtn.classList.remove("hidden");
@@ -562,24 +679,41 @@ function updateIdStatus() {
     clearBtn.classList.add("hidden");
   }
 
-  const idVal = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
-  if (Number.isNaN(idVal)) { st.textContent = ""; return; }
+  const rawText = document.getElementById("newId").value.trim();
+  sumVal.textContent = rawText || "—";
+  const idVal = parseInt(rawText, 16) >>> 0;
+  if (Number.isNaN(idVal)) {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+    return;
+  }
   const pairKey = currentPortKey();
 
   if (flstIds.has(idVal)) {
     st.style.color = "var(--err)";
     st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in FLST_SEQ.ZT2`;
+    sumBadge.style.color = "var(--err)";
+    sumBadge.textContent = "⚠ Collides in FLST";
   } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
     st.style.color = "var(--warn)";
     st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+    sumBadge.style.color = "var(--warn)";
+    sumBadge.textContent = "⚠ Used before";
   } else if (flstIds.size) {
     st.style.color = "var(--ok)";
     st.textContent = `✓ Free (${flstIds.size} pedal IDs checked)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = "✓ Free in FLST";
   } else if (savedIds.size) {
     st.style.color = "var(--ok)";
     st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
   } else {
     st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
   }
 }
 
@@ -650,8 +784,9 @@ function handleBytes(raw, fileName) {
       const origName = readCString(raw, 0x64, 11);
       const origGroupName = (GROUPS[origGroup] ? GROUPS[origGroup].name : readCString(raw, 0x6F, 11));
       const elfStart = findBytes(raw, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
+      const compat = describeZd2Compatibility(raw);
 
-      loaded = { raw, fileName, origGroup, origId, origName, origGroupName, elfStart };
+      loaded = { raw, fileName, origGroup, origId, origName, origGroupName, elfStart, compat };
       userEditedId = false;
 
       document.getElementById("meta").innerHTML =
@@ -659,7 +794,8 @@ function handleBytes(raw, fileName) {
         `<span>Size: <b>${raw.length} B</b></span>` +
         `<span>Name: <b>${origName}</b></span>` +
         `<span>Group: <b>${origGroupName} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
-        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>`;
+        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
+        `<span>Built for: <b>${compat.summary}</b></span>`;
 
       const targetKey = targetPedalSel.value;
       populateGroups(targetKey, defaultTargetGroup(origGroup, targetKey));

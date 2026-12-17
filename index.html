@@ -173,6 +173,41 @@
     margin-bottom: 1rem;
     cursor: pointer;
   }
+  details.adv {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    margin-bottom: 1rem;
+    background: var(--surface);
+  }
+  details.adv summary {
+    cursor: pointer;
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    user-select: none;
+  }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary::before {
+    content: "\25B8";
+    display: inline-block;
+    transition: transform 0.15s;
+    color: var(--muted);
+  }
+  details.adv[open] summary::before { transform: rotate(90deg); }
+  details.adv summary .adv-badge {
+    margin-left: auto;
+    font-size: 0.78rem;
+  }
+  details.adv .adv-body {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
   .btn-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -272,10 +307,33 @@
         <div class="hint">Shown on the pedal LCD under the PEDAL category.</div>
       </div>
       <div>
+        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+        <input id="outFile" type="text" maxlength="16">
+        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>PDL_RCMP.ZD2</code>).</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <label class="field" for="maxVal">Max Value (Toe-Down Ceiling)</label>
+      <input id="maxVal" type="number" min="1" step="1">
+      <div id="maxHint" class="hint">Lowering caps both the toe-down sweep and the knob maximum.</div>
+    </div>
+
+    <label class="check">
+      <input id="forceFlags" type="checkbox" checked>
+      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR (uncheck for other pedals)
+    </label>
+
+    <details id="idDetails" class="adv">
+      <summary>
+        <span>Effect ID (for saving offline): <b id="idSummaryVal" style="color:var(--text);">—</b></span>
+        <span id="idSummaryBadge" class="adv-badge">auto-checked on Install</span>
+      </summary>
+      <div class="adv-body">
         <label class="field" for="newId">Effect ID (auto-generated)</label>
         <input id="newId" type="text" maxlength="10">
-        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>) clear of all stock effects and your previously downloaded IDs.</div>
-        <div style="margin-top:0.4rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>). Checked and auto-renumbered on Install to Pedal; only needed when saving a file for offline install.</div>
+        <div style="margin-top:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
           <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
             <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
             Optional: check against FLST_SEQ.ZT2
@@ -284,25 +342,7 @@
           <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
         </div>
       </div>
-    </div>
-
-    <div class="grid">
-      <div>
-        <label class="field" for="maxVal">Max Value (Toe-Down Ceiling)</label>
-        <input id="maxVal" type="number" min="1" step="1">
-        <div id="maxHint" class="hint">Lowering caps both the toe-down sweep and the knob maximum.</div>
-      </div>
-      <div>
-        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
-        <input id="outFile" type="text" maxlength="16">
-        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>PDL_RCMP.ZD2</code>).</div>
-      </div>
-    </div>
-
-    <label class="check">
-      <input id="forceFlags" type="checkbox" checked>
-      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR (uncheck for other pedals)
-    </label>
+    </details>
 
     <div class="btn-row">
       <button id="patchBtn" class="primary">Download Patched .ZD2</button>
@@ -553,6 +593,8 @@ function buildBlockedIds(pairKey) {
 function updateFlstCheckStatus() {
   const st = document.getElementById("flstStatus");
   const clearBtn = document.getElementById("clearHistoryBtn");
+  const sumVal = document.getElementById("idSummaryVal");
+  const sumBadge = document.getElementById("idSummaryBadge");
   if (savedIds.size) {
     clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
     clearBtn.classList.remove("hidden");
@@ -560,24 +602,41 @@ function updateFlstCheckStatus() {
     clearBtn.classList.add("hidden");
   }
 
-  const idVal = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
-  if (Number.isNaN(idVal)) { st.textContent = ""; return; }
+  const rawText = document.getElementById("newId").value.trim();
+  sumVal.textContent = rawText || "—";
+  const idVal = parseInt(rawText, 16) >>> 0;
+  if (Number.isNaN(idVal)) {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+    return;
+  }
   const pairKey = currentPairKey();
 
   if (flstIds.has(idVal)) {
     st.style.color = "var(--err)";
     st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in FLST_SEQ.ZT2`;
+    sumBadge.style.color = "var(--err)";
+    sumBadge.textContent = "⚠ Collides in FLST";
   } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
     st.style.color = "var(--warn)";
     st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+    sumBadge.style.color = "var(--warn)";
+    sumBadge.textContent = "⚠ Used before";
   } else if (flstIds.size) {
     st.style.color = "var(--ok)";
     st.textContent = `✓ Free (${flstIds.size} pedal IDs checked)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = "✓ Free in FLST";
   } else if (savedIds.size) {
     st.style.color = "var(--ok)";
     st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
   } else {
     st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
   }
 }
 
