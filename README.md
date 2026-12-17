@@ -22,7 +22,7 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
    python3 port_zd2.py AG_PUSL.ZD2
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
    ```
-4. **Browser WebMIDI Effect Loader (`loader.html`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) directly from Chrome, Edge, or Opera over USB WebMIDI to inspect installed effects, back up `FLST_SEQ.ZT2`, download `.ZD2` files, and safely install or uninstall effects (with live duplicate-ID blocking and readback CRC verification). Supports 1-click handoff in both directions with `index.html` and `port.html`. All web pages automatically follow your OS dark/light theme.
+4. **Browser WebMIDI Effect Loader (`loader.html`) & Shared Transport (`zoom_midi.js`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) directly from Chrome, Edge, or Opera over USB WebMIDI to inspect installed effects with sortable file sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` files, queue multiple `.ZD2` files for batch install (skipping `.ZD2.json`/`.ZD2.BMP` sidecars), or uninstall effects. `index.html` and `port.html` also include direct **Install to Pedal** buttons powered by `zoom_midi.js`, verifying the connected pedal model via MIDI Universal Device Inquiry (`F0 7E 7F 06 01 F7`), checking flash headroom, auto-renumbering live ID collisions, and verifying readback CRC. All web pages automatically follow your OS dark/light theme.
 
 ## Installing the Patched `.ZD2`
 

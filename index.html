@@ -205,10 +205,25 @@
     transition: border-color 0.15s;
   }
   button.secondary:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .progress {
+    height: 6px;
+    background: var(--surface);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.75rem;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.1s;
+  }
   .status {
     margin-top: 0.75rem;
     font-size: 0.88rem;
     font-family: var(--mono);
+    white-space: pre-wrap;
   }
   .status.ok { color: var(--ok); }
   .status.err { color: var(--err); }
@@ -291,8 +306,9 @@
 
     <div class="btn-row">
       <button id="patchBtn" class="primary">Download Patched .ZD2</button>
-      <button id="sendLoaderBtn" class="secondary">Send to Effect Loader →</button>
+      <button id="installPedalBtn" class="secondary">Install to Pedal</button>
     </div>
+    <div id="installProgress" class="progress hidden"><div id="installProgressBar" class="progress-bar"></div></div>
     <div id="patchStatus" class="status hidden"></div>
   </div>
 
@@ -303,6 +319,7 @@
   </div>
 </div>
 
+<script src="zoom_midi.js"></script>
 <script>
 const G1X_HEADER_FLAGS = new Uint8Array([
   0x07,0x00,0x00,0x00, 0x01,0x00,0x01,0x00,
@@ -796,32 +813,78 @@ document.getElementById("patchBtn").addEventListener("click", () => {
   }
 });
 
-document.getElementById("sendLoaderBtn").addEventListener("click", () => {
+const installPedalBtn = document.getElementById("installPedalBtn");
+if (!navigator.requestMIDIAccess) {
+  installPedalBtn.disabled = true;
+  installPedalBtn.title = "Direct USB WebMIDI install requires Chrome, Edge, or Opera.";
+}
+
+let installing = false;
+installPedalBtn.addEventListener("click", async () => {
   const stEl = document.getElementById("patchStatus");
-  if (!loaded) return;
+  const progEl = document.getElementById("installProgress");
+  const barEl = document.getElementById("installProgressBar");
+  if (!loaded || installing) return;
+  installing = true;
+  installPedalBtn.disabled = true;
+  document.getElementById("patchBtn").disabled = true;
+  progEl.classList.remove("hidden");
+  barEl.style.width = "5%";
+  stEl.className = "status";
+  stEl.textContent = "Preparing patched .ZD2...";
+  stEl.classList.remove("hidden");
+
   try {
-    const { out, outFile, newId, targetIdx } = buildPatchedZd2();
+    const { out, outFile, targetIdx, nativeMax, desiredMax } = buildPatchedZd2();
+    const expectG1x = document.getElementById("forceFlags").checked ? "g1xfour" : null;
+    const res = await ZoomMidi.installEffectsToPedal(
+      [{ fileName: outFile, bytes: out }],
+      {
+        expectedTargetKey: expectG1x,
+        autoRenumber: true,
+        verifyReadback: true,
+        onStatus: (msg) => { stEl.textContent = msg; },
+        onProgress: (pct) => { barEl.style.width = pct + "%"; },
+      }
+    );
+    const done = res.installed[0];
+    flstIds = new Map(ZoomMidi.flstEntries(res.flstParsed).map(e => [e.id >>> 0, e.effect]));
+    if (done.renumberedFrom !== null) {
+      document.getElementById("newId").value = ZoomMidi.hexId(done.id);
+    }
     const pairKey = `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[targetIdx])}`;
-    savedIds.set(newId, { file: outFile, key: pairKey });
+    savedIds.set(done.id, { file: done.fileName, key: pairKey });
     persistSavedIds(savedIds);
-    sessionStorage.setItem("zoom_zd2_pending_upload_v1", JSON.stringify({
-      fileName: outFile,
-      bytesBase64: bytesToBase64(out),
-      from: "Pedalize Effect",
-    }));
-    window.location.href = "loader.html";
+    updateFlstCheckStatus();
+
+    const pedalLabel = res.identity ? `${res.identity.label}${res.identity.fw ? " (FW " + res.identity.fw + ")" : ""}` : res.portName;
+    const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
+    const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
+    const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    stEl.className = "status ok";
+    stEl.textContent = `✓ Installed ${done.fileName} to ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}. Power-cycle your pedal!`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;
-    stEl.classList.remove("hidden");
+  } finally {
+    setTimeout(() => progEl.classList.add("hidden"), 500);
+    installing = false;
+    installPedalBtn.disabled = !navigator.requestMIDIAccess;
+    document.getElementById("patchBtn").disabled = false;
   }
 });
+
+function pickZd2File(fileList) {
+  const arr = Array.from(fileList || []);
+  return arr.find(f => /\.zd2$/i.test(f.name)) || arr[0] || null;
+}
 
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", e => {
-  if (e.target.files.length) handleFile(e.target.files[0]);
+  const f = pickZd2File(e.target.files);
+  if (f) handleFile(f);
 });
 ["dragenter", "dragover"].forEach(evt =>
   drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
@@ -830,7 +893,8 @@ fileInput.addEventListener("change", e => {
   drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
 );
 drop.addEventListener("drop", e => {
-  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  const f = pickZd2File(e.dataTransfer.files);
+  if (f) handleFile(f);
 });
 
 try {

@@ -158,16 +158,6 @@
   }
   .drop strong { color: var(--accent); }
   .drop input { display: none; }
-  .meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 1.15rem;
-    font-family: var(--mono);
-    font-size: 0.84rem;
-    color: var(--muted);
-    margin: 0.85rem 0;
-  }
-  .meta b { color: var(--text); }
   .progress {
     height: 6px;
     background: var(--surface);
@@ -271,21 +261,41 @@
   </div>
 
   <div class="card">
-    <div style="font-weight:600;margin-bottom:0.65rem;">Install a .ZD2 Effect to Pedal</div>
+    <div style="font-weight:600;margin-bottom:0.65rem;">Install .ZD2 Effects to Pedal</div>
     <div id="drop" class="drop">
-      <input id="fileInput" type="file" accept=".zd2,.ZD2">
-      <div>Drop a <strong>.ZD2</strong> file here, or <strong>click to choose</strong></div>
-      <div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem;">Or use <strong>Send to Effect Loader →</strong> from Pedalize / Cross-Load.</div>
+      <input id="fileInput" type="file" accept=".zd2,.ZD2" multiple>
+      <div>Drop one or more <strong>.ZD2</strong> files here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem;">Sidecar files (<code>.ZD2.json</code>, <code>.ZD2.BMP</code>) are automatically skipped.</div>
     </div>
+    <div id="dropNote" class="status hidden"></div>
 
-    <div id="stagedBox" class="hidden">
-      <div id="stagedMeta" class="meta"></div>
+    <div id="stagedBox" class="hidden" style="margin-top:0.85rem;">
+      <div style="overflow-x:auto;">
+        <table class="fx-table">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Name</th>
+              <th>Category</th>
+              <th>Effect ID</th>
+              <th>Size</th>
+              <th>Check</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="queueBody"></tbody>
+        </table>
+      </div>
       <div id="stagedCheck" class="status"></div>
       <div class="row" style="margin-top:0.75rem;">
         <button id="installBtn" class="primary" disabled>Install to Pedal</button>
         <label style="font-size:0.82rem;color:var(--muted);display:flex;align-items:center;gap:0.4rem;cursor:pointer;">
+          <input id="autoRenumber" type="checkbox" checked>
+          Auto-renumber colliding IDs
+        </label>
+        <label style="font-size:0.82rem;color:var(--muted);display:flex;align-items:center;gap:0.4rem;cursor:pointer;">
           <input id="verifyReadback" type="checkbox" checked>
-          Verify readback CRC after upload
+          Verify readback CRC
         </label>
         <div class="spacer"></div>
         <button id="clearStagedBtn" class="secondary sm">Clear</button>
@@ -323,447 +333,27 @@
   </div>
 
   <div class="card note">
-    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool blocks duplicate Effect IDs against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug) and checks for existing filenames. If an install or uninstall succeeds, <strong>power-cycle your pedal</strong> so it re-indexes the new effect list. MS-50G+ / MS+ pedals are blocked here because they also require matching <code>.ZIC</code>/<code>.ZIR</code> files.<br><br>
+    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). After installing or uninstalling, <strong>power-cycle your pedal</strong> so it re-indexes the effect list. MS-50G+ / MS+ pedals are blocked here because they also require matching <code>.ZIC</code>/<code>.ZIR</code> files.<br><br>
     <strong>Credits &amp; disclosure:</strong> Protocol derived directly from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">mungewell/zoom-zt2</a>. Built with <strong>Gemini</strong>; source on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
 
+<script src="zoom_midi.js"></script>
 <script>
-const GROUP_NAMES = {
-  0x01: "DYNAMICS", 0x02: "FILTER", 0x03: "DRIVE", 0x04: "AMP",
-  0x05: "CABINET", 0x06: "MODULATION", 0x07: "SFX", 0x08: "DELAY",
-  0x09: "REVERB", 0x0B: "PEDAL", 0x14: "AG MODEL", 0x1D: "ACOUSTIC",
-  0x1E: "RHYTHM", 0x1F: "LOOPER",
-};
+const {
+  GROUP_NAMES, formatBytes, hexId,
+  parseFlstZt2, buildFlstZt2, flstEntries, flstRemoveEffect,
+  parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
+  cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal,
+} = ZoomMidi;
 
-const CRC32_TABLE = new Uint32Array(256);
-for (let i = 0; i < 256; i++) {
-  let c = i;
-  for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-  CRC32_TABLE[i] = c >>> 0;
-}
-
-function crc32(bytes, start = 0, end = bytes.length) {
-  let crc = 0xFFFFFFFF;
-  for (let i = start; i < end; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xFFFFFFFF) >>> 0;
-}
-
-const dec = new TextDecoder("utf-8", { fatal: false });
-const enc = new TextEncoder();
-
-function readU32(bytes, off) {
-  return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
-}
-
-function writeU32(bytes, off, val) {
-  bytes[off] = val & 0xFF;
-  bytes[off + 1] = (val >>> 8) & 0xFF;
-  bytes[off + 2] = (val >>> 16) & 0xFF;
-  bytes[off + 3] = (val >>> 24) & 0xFF;
-}
-
-function readCString(bytes, start, maxLen) {
-  let end = start;
-  const limit = Math.min(bytes.length, start + maxLen);
-  while (end < limit && bytes[end] !== 0) end++;
-  return dec.decode(bytes.subarray(start, end));
-}
-
-function writeAscii(bytes, start, maxLen, str) {
-  for (let i = 0; i < maxLen; i++) bytes[start + i] = 0;
-  for (let i = 0; i < Math.min(maxLen, str.length); i++) {
-    bytes[start + i] = str.charCodeAt(i) & 0x7F;
-  }
-}
-
-// 7-bit SysEx packing/unpacking (exact match to zoomzt2.py)
-function pack7(data) {
-  const out = [];
-  for (let i = 0; i < data.length; i += 7) {
-    const chunkLen = Math.min(7, data.length - i);
-    let hibits = 0;
-    const body = [];
-    for (let k = 0; k < chunkLen; k++) {
-      const b = data[i + k];
-      hibits += (b & 0x80) >>> (k + 1);
-      body.push(b & 0x7F);
-    }
-    out.push(hibits, ...body);
-  }
-  return new Uint8Array(out);
-}
-
-function unpack7(packet, expectedLen) {
-  const out = [];
-  let loop = -1;
-  let hibits = 0;
-  for (let i = 0; i < packet.length; i++) {
-    const b = packet[i];
-    if (loop !== -1) {
-      out.push((hibits & (1 << loop)) ? (128 + b) : b);
-      loop--;
-    } else {
-      hibits = b;
-      loop = 6;
-    }
-  }
-  const u8 = new Uint8Array(out);
-  return (expectedLen !== undefined && u8.length > expectedLen) ? u8.subarray(0, expectedLen) : u8;
-}
-
-function encodeCrc5(bytes) {
-  const crc = (crc32(bytes) ^ 0xFFFFFFFF) >>> 0;
-  return [
-    crc & 0x7F,
-    (crc >>> 7) & 0x7F,
-    (crc >>> 14) & 0x7F,
-    (crc >>> 21) & 0x7F,
-    (crc >>> 28) & 0x0F,
-  ];
-}
-
-function decodeCrc5(packet, offset) {
-  return (
-    packet[offset] +
-    (packet[offset + 1] << 7) +
-    (packet[offset + 2] << 14) +
-    (packet[offset + 3] << 21) +
-    (((packet[offset + 4] & 0x0F) << 28) >>> 0)
-  ) >>> 0;
-}
-
-// FLST_SEQ.ZT2 parser & builder (exact 8502-byte structure matching zoomzt2.py)
-function parseFlstZt2(bytes) {
-  if (bytes.length < 78 || readCString(bytes, 0, 4) !== ">>>") {
-    throw new Error("Invalid FLST_SEQ.ZT2 header.");
-  }
-  const headerName = readCString(bytes, 26, 12);
-  const groups = [];
-  let off = 78;
-  while (off + 26 <= bytes.length) {
-    const tag = readCString(bytes, off, 4);
-    if (tag !== ">>>") break;
-    const grpId = bytes[off + 4];
-    off += 26;
-    const effects = [];
-    while (off + 26 <= bytes.length) {
-      const t2 = readCString(bytes, off, 4);
-      if (t2 === "<<<") {
-        off += 26;
-        break;
-      }
-      const effect = readCString(bytes, off, 12);
-      const version = readCString(bytes, off + 13, 4);
-      const installed = bytes[off + 18];
-      const id = readU32(bytes, off + 19);
-      effects.push({ effect, version, installed, id });
-      off += 26;
-    }
-    groups.push({ group: grpId, effects });
-  }
-  return { headerName, groups, origLength: Math.max(8502, bytes.length) };
-}
-
-function buildFlstZt2(parsed) {
-  const recs = [];
-  const pushRec = (fn) => {
-    const r = new Uint8Array(26);
-    fn(r);
-    recs.push(r);
-  };
-  pushRec(r => writeAscii(r, 0, 4, ">>>"));
-  pushRec(r => { writeAscii(r, 0, 12, parsed.headerName || "FLST_SEQ"); r[18] = 0x01; });
-  pushRec(r => writeAscii(r, 0, 4, "<<<"));
-
-  for (const g of parsed.groups) {
-    pushRec(r => { writeAscii(r, 0, 4, ">>>"); r[4] = g.group & 0xFF; });
-    for (const fx of g.effects) {
-      pushRec(r => {
-        writeAscii(r, 0, 12, fx.effect);
-        writeAscii(r, 13, 4, fx.version);
-        r[18] = fx.installed ? 1 : 0;
-        writeU32(r, 19, fx.id >>> 0);
-      });
-    }
-    pushRec(r => { writeAscii(r, 0, 4, "<<<"); r[4] = g.group & 0xFF; });
-  }
-
-  const totalLen = Math.max(parsed.origLength || 8502, recs.length * 26);
-  const out = new Uint8Array(totalLen);
-  recs.forEach((r, i) => out.set(r, i * 26));
-  return out;
-}
-
-function flstAddEffect(parsed, fileName, version, id) {
-  const grpId = (id >>> 24) & 0xFF;
-  const clone = {
-    headerName: parsed.headerName,
-    origLength: parsed.origLength,
-    groups: parsed.groups.map(g => ({ group: g.group, effects: g.effects.map(e => ({ ...e })) })),
-  };
-  let found = clone.groups.find(g => g.group === grpId);
-  if (!found) {
-    found = { group: grpId, effects: [] };
-    clone.groups.push(found);
-  }
-  found.effects = found.effects.filter(e => e.effect.toUpperCase() !== fileName.toUpperCase());
-  found.effects.push({ effect: fileName, version, installed: 1, id: id >>> 0 });
-  return clone;
-}
-
-function flstRemoveEffect(parsed, fileName) {
-  return {
-    headerName: parsed.headerName,
-    origLength: parsed.origLength,
-    groups: parsed.groups.map(g => ({
-      group: g.group,
-      effects: g.effects.filter(e => e.effect.toUpperCase() !== fileName.toUpperCase()).map(e => ({ ...e })),
-    })),
-  };
-}
-
-function parseZd2Meta(bytes, fileName) {
-  if (bytes.length < 0x80 || readCString(bytes, 0, 4) !== "ZDLF") {
-    throw new Error("Not a valid .ZD2 (ZDLF) file.");
-  }
-  const storedCrc = readU32(bytes, 8);
-  const calcCrc = (crc32(bytes, 12, bytes.length - 16) ^ 0xFFFFFFFF) >>> 0;
-  const version = readCString(bytes, 0x59, 4) || "1.00";
-  const group = bytes[0x5F];
-  const id = readU32(bytes, 0x60);
-  const displayName = readCString(bytes, 0x64, 11);
-  return { fileName, bytes, version, group, id, displayName, crcOk: storedCrc === calcCrc, storedCrc };
-}
-
-// WebMIDI transport (matches zoomzt2.py)
-class ZoomMidiClient {
-  constructor(input, output) {
-    this.input = input;
-    this.output = output;
-    this.waiter = null;
-    this.queue = [];
-    this.pcMode = false;
-    this._onMessage = (ev) => {
-      const d = ev.data;
-      if (!d || d.length < 2 || d[0] !== 0xF0 || d[d.length - 1] !== 0xF7) return;
-      const body = d.subarray(1, d.length - 1);
-      if (this.waiter) {
-        const w = this.waiter;
-        this.waiter = null;
-        clearTimeout(w.timer);
-        w.resolve(body);
-      } else {
-        this.queue.push(body);
-      }
-    };
-  }
-
-  async withSession(fn) {
-    await this.input.open();
-    await this.output.open();
-    this.input.addEventListener("midimessage", this._onMessage);
-    try {
-      await this.pcModeOn();
-      return await fn();
-    } finally {
-      await this.pcModeOff();
-      this.input.removeEventListener("midimessage", this._onMessage);
-      try { await this.input.close(); } catch {}
-      try { await this.output.close(); } catch {}
-    }
-  }
-
-  async close() {
-    await this.pcModeOff();
-    this.input.removeEventListener("midimessage", this._onMessage);
-    try { await this.input.close(); } catch {}
-    try { await this.output.close(); } catch {}
-  }
-
-  sendAndRecv(body, timeoutMs = 5000) {
-    return new Promise((resolve, reject) => {
-      if (this.queue.length) this.queue.length = 0;
-      const msg = new Uint8Array(body.length + 2);
-      msg[0] = 0xF0;
-      msg.set(body, 1);
-      msg[msg.length - 1] = 0xF7;
-      const timer = setTimeout(() => {
-        this.waiter = null;
-        reject(new Error("Timed out waiting for pedal reply. Make sure Guitar Lab / Effect Manager is closed."));
-      }, timeoutMs);
-      this.waiter = { resolve, reject, timer };
-      this.output.send(msg);
-    });
-  }
-
-  async pcModeOn() {
-    await this.sendAndRecv([0x52, 0x00, 0x6E, 0x52]);
-    this.pcMode = true;
-  }
-
-  async pcModeOff() {
-    if (!this.pcMode) return;
-    try { await this.sendAndRecv([0x52, 0x00, 0x6E, 0x53], 2000); } catch {}
-    this.pcMode = false;
-  }
-
-  async sendFilename(prefix, name) {
-    const ascii = Array.from(enc.encode(name));
-    return await this.sendAndRecv([...prefix, ...ascii, 0x00]);
-  }
-
-  async fileCheck(name) {
-    await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x25, 0x00, 0x00], name);
-    const resp = await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-    await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x27]);
-    if (resp.length < 5) return false;
-    for (let i = resp.length - 5; i < resp.length; i++) {
-      if (resp[i] !== 0) return false;
-    }
-    return true;
-  }
-
-  async fileList() {
-    const sizes = new Map();
-    let first = true;
-    while (true) {
-      const prefix = first
-        ? [0x52, 0x00, 0x6E, 0x60, 0x25, 0x00, 0x00]
-        : [0x52, 0x00, 0x6E, 0x60, 0x26, 0x00, 0x00];
-      first = false;
-      const p = await this.sendFilename(prefix, "*");
-      if (p.length <= 14 || p[4] !== 4) break;
-      const name = readCString(p, 14, 12);
-      if (!name) break;
-      let sz = 0, mul = 1;
-      if (p.length >= 34) {
-        for (let i = 0; i < 5; i++) { sz += p[29 + i] * mul; mul *= 128; }
-      }
-      sizes.set(name.toUpperCase(), sz);
-    }
-    try { await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x27], 1000); } catch {}
-    return sizes;
-  }
-
-  async fileClose() {
-    await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x21, 0x40, 0x00, 0x00, 0x00, 0x00]);
-    await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x09]);
-  }
-
-  async diskUsage() {
-    const p = await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00]);
-    if (p.length < 20) return null;
-    let max = 0, avail = 0, mul = 1;
-    for (let i = 0; i < 5; i++) {
-      max += p[10 + i] * mul;
-      avail += p[15 + i] * mul;
-      mul *= 128;
-    }
-    const usedPct = (max > 0) ? ((1 - avail / max) * 100) : 0;
-    return { max, avail, usedPct };
-  }
-
-  async fileDownload(name, onProgress) {
-    const prefix = [0x52, 0x00, 0x6E, 0x60, 0x20, 0x02, 0,0,0,0,0,0,0,0,0];
-    await this.sendFilename(prefix, name);
-    await this.sendFilename(prefix, name);
-    const chunks = [];
-    let total = 0;
-    while (true) {
-      await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-      await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x22, 0x14, 0x2F, 0x60, 0x00, 0x0C, 0x00, 0x04, 0x00, 0x00, 0x00]);
-      const p = await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-      const len = p[9] * 128 + p[8];
-      if (p[4] !== 4 || len === 0) break;
-      const packedLen = len + Math.floor(len / 7) + 1;
-      const block = unpack7(p.subarray(10, 10 + packedLen), len);
-      const recvCrc = decodeCrc5(p, p.length - 5);
-      const calcCrc = crc32(block);
-      if (((recvCrc ^ 0xFFFFFFFF) >>> 0) !== calcCrc) {
-        throw new Error(`Checksum mismatch while downloading ${name}.`);
-      }
-      chunks.push(block);
-      total += block.length;
-      if (onProgress) onProgress(total);
-    }
-    await this.fileClose();
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) { out.set(c, off); off += c.length; }
-    return out;
-  }
-
-  async fileUpload(name, data, onProgress) {
-    await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x24], name);
-    await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x20, 0x01, 0,0,0,0,0,0,0,0,0], name);
-    await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-    let sent = 0;
-    while (sent < data.length) {
-      const len = Math.min(512, data.length - sent);
-      const slice = data.subarray(sent, sent + len);
-      const packed = pack7(slice);
-      const crc5 = encodeCrc5(slice);
-      const packet = [
-        0x52, 0x00, 0x6E, 0x60, 0x23, 0x40, 0, 0, 0, 0,
-        len & 0x7F, (len >>> 7) & 0x7F, 0, 0, 0,
-        ...packed, ...crc5,
-      ];
-      await this.sendAndRecv(packet);
-      await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-      sent += len;
-      if (onProgress) onProgress(sent, data.length);
-    }
-    await this.fileClose();
-  }
-
-  async fileDelete(name) {
-    await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x24], name);
-    await this.fileClose();
-  }
-}
-
-function bytesToBase64(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function downloadBlob(bytes, fileName) {
-  const blob = new Blob([bytes], { type: "application/octet-stream" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
-function cacheFlst(bytes) {
-  try { sessionStorage.setItem("zoom_zd2_flst_cache_v1", bytesToBase64(bytes)); } catch {}
-}
-
-let midiClient = null;
 let flstRaw = null;
 let flstParsed = null;
 let cachedFlstParsed = null;
 let fileSizes = new Map();
 let sizeSort = 0;
-let staged = null;
+let queue = []; // array of parseZd2Meta() objects
 let busy = false;
-
-function formatBytes(n) {
-  if (n === undefined || n === null) return "—";
-  return n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B";
-}
 
 const pedalPill = document.getElementById("pedalPill");
 const diskPill = document.getElementById("diskPill");
@@ -777,46 +367,26 @@ function setConnMsg(msg, cls = "") {
   connStatus.classList.remove("hidden");
 }
 
+function updatePedalPill(identity, portName) {
+  const label = identity
+    ? `${identity.label}${identity.fw ? " · FW " + identity.fw : ""}`
+    : (portName || "Zoom Pedal");
+  pedalPill.textContent = label;
+  pedalPill.className = "pill ok";
+  pedalPill.classList.remove("hidden");
+}
+
+function updateDiskPill(du) {
+  if (!du) return;
+  diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${Math.floor(du.avail / 1024)} KB free)`;
+  diskPill.classList.remove("hidden");
+}
+
 function setBusy(v) {
   busy = v;
   document.getElementById("readPedalBtn").disabled = v;
   document.getElementById("backupFlstBtn").disabled = v;
-  updateStagedCheck();
-}
-
-async function ensureMidiClient() {
-  if (midiClient && midiClient.input.state === "connected" && midiClient.output.state === "connected") {
-    return midiClient;
-  }
-  if (!navigator.requestMIDIAccess) {
-    throw new Error("WebMIDI is not supported in this browser. Use Chrome, Edge, or Opera.");
-  }
-  const access = await navigator.requestMIDIAccess({ sysex: true });
-  const inputs = Array.from(access.inputs.values());
-  const outputs = Array.from(access.outputs.values());
-  const msPlus = inputs.find(p => /ZOOM\s+MS\s+Plus/i.test(p.name));
-  const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
-  const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
-  if (!zIn || !zOut) {
-    if (msPlus) {
-      throw new Error(`Found ${msPlus.name}, which is an MS Plus pedal (needs .ZIC/.ZIR assets and is not supported by this loader yet).`);
-    }
-    throw new Error("No Zoom FOUR / n-series MIDI device found. Connect via USB data cable and power on the pedal.");
-  }
-  midiClient = new ZoomMidiClient(zIn, zOut);
-  pedalPill.textContent = zIn.name;
-  pedalPill.className = "pill ok";
-  pedalPill.classList.remove("hidden");
-  return midiClient;
-}
-
-function allFlstEffects() {
-  if (!flstParsed) return [];
-  const rows = [];
-  for (const g of flstParsed.groups) {
-    for (const fx of g.effects) rows.push({ ...fx, group: g.group });
-  }
-  return rows;
+  renderQueue();
 }
 
 function renderEffectsTable() {
@@ -836,11 +406,11 @@ function renderEffectsTable() {
   }
 
   const q = document.getElementById("searchFx").value.trim().toLowerCase();
-  const rows = allFlstEffects().filter(r => {
+  const allRows = flstEntries(flstParsed);
+  const rows = allRows.filter(r => {
     if (curGrp && String(r.group) !== curGrp) return false;
     if (!q) return true;
-    const idHex = "0x" + r.id.toString(16).padStart(8, "0");
-    return r.effect.toLowerCase().includes(q) || idHex.includes(q);
+    return r.effect.toLowerCase().includes(q) || hexId(r.id).includes(q);
   });
   if (sizeSort !== 0) {
     rows.sort((a, b) => {
@@ -850,106 +420,151 @@ function renderEffectsTable() {
     });
   }
   document.getElementById("sizeSortTh").textContent = sizeSort === -1 ? "Size ↓" : (sizeSort === 1 ? "Size ↑" : "Size ↕");
+  document.getElementById("effectsTitle").textContent = `Installed Effects (${allRows.length} in FLST_SEQ.ZT2)`;
 
-  document.getElementById("effectsTitle").textContent = `Installed Effects (${allFlstEffects().length} in FLST_SEQ.ZT2)`;
   const tbody = document.getElementById("fxBody");
   tbody.innerHTML = "";
 
   for (const r of rows) {
     const tr = document.createElement("tr");
-    const idHex = "0x" + r.id.toString(16).padStart(8, "0");
     const gName = GROUP_NAMES[r.group] || ("0x" + r.group.toString(16));
     const sz = fileSizes.get(r.effect.toUpperCase());
     tr.innerHTML =
       `<td><b>${r.effect}</b></td>` +
       `<td>${gName}</td>` +
-      `<td>${idHex}</td>` +
+      `<td>${hexId(r.id)}</td>` +
       `<td>${r.version}</td>` +
       `<td>${formatBytes(sz)}</td>` +
       `<td><div class="fx-actions">` +
       `<button class="secondary sm" data-act="dl">Download</button>` +
       `<button class="secondary sm" data-act="pedalize">Pedalize →</button>` +
-      `<button class="secondary sm" data-act="port">Cross-Load →</button>` +
       `<button class="danger sm" data-act="del">Uninstall</button>` +
       `</div></td>`;
     tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
     tr.querySelector('[data-act="pedalize"]').addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
-    tr.querySelector('[data-act="port"]').addEventListener("click", () => handoffFromPedal(r.effect, "port.html"));
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
   }
 }
 
-function flstEntries(parsed) {
-  if (!parsed) return [];
-  const rows = [];
-  for (const g of parsed.groups) {
-    for (const fx of g.effects) rows.push({ ...fx, group: g.group });
-  }
-  return rows;
-}
-
-function updateStagedCheck() {
+function renderQueue() {
   const box = document.getElementById("stagedBox");
   const btn = document.getElementById("installBtn");
   const chk = document.getElementById("stagedCheck");
-  if (!staged) { box.classList.add("hidden"); return; }
+  const tbody = document.getElementById("queueBody");
+  const autoRenumber = document.getElementById("autoRenumber").checked;
+
+  if (!queue.length) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
 
-  if (!staged.crcOk) {
-    chk.className = "status err";
-    chk.textContent = "✗ Invalid .ZD2 CRC32 checksum — refusing to upload.";
-    btn.disabled = true;
-    return;
-  }
-
   const refFlst = flstParsed || cachedFlstParsed;
-  if (!refFlst) {
-    chk.className = "status";
-    chk.textContent = "Ready — clicking Install will verify live FLST_SEQ.ZT2 on your pedal before writing.";
-    btn.disabled = busy;
-    return;
-  }
+  const refEffects = refFlst ? flstEntries(refFlst) : [];
+  const seenIds = new Map();
+  let hasBlocker = false;
+  let totalBytes = 0;
 
-  const effects = flstEntries(refFlst);
-  const idCollision = effects.find(e => e.id === staged.id && e.effect.toUpperCase() !== staged.fileName.toUpperCase());
-  const sameFile = effects.find(e => e.effect.toUpperCase() === staged.fileName.toUpperCase());
-  const scope = flstParsed ? "live FLST_SEQ.ZT2" : "last scan (live FLST_SEQ.ZT2 re-checked on install)";
+  tbody.innerHTML = "";
+  queue.forEach((item, idx) => {
+    totalBytes += item.bytes.length;
+    const upper = item.fileName.toUpperCase();
+    const gName = GROUP_NAMES[item.group] || ("0x" + item.group.toString(16));
 
-  if (idCollision) {
+    let badge = "Ready";
+    let color = "var(--muted)";
+    if (!item.crcOk) {
+      badge = "✗ Bad CRC";
+      color = "var(--err)";
+      hasBlocker = true;
+    } else {
+      const flstCol = refEffects.find(e => e.id === item.id && e.effect.toUpperCase() !== upper);
+      const sameFile = refEffects.find(e => e.effect.toUpperCase() === upper);
+      const batchCol = seenIds.has(item.id) && seenIds.get(item.id) !== upper;
+      if (flstCol || batchCol) {
+        const who = flstCol ? flstCol.effect : seenIds.get(item.id);
+        if (autoRenumber) {
+          badge = `Auto-renumber (vs ${who})`;
+          color = "var(--warn)";
+        } else {
+          badge = `⚠ ID clash (${who})`;
+          color = "var(--err)";
+          hasBlocker = true;
+        }
+      } else if (sameFile) {
+        badge = "Replace";
+        color = "var(--warn)";
+      } else if (refFlst) {
+        badge = "✓ Free";
+        color = "var(--ok)";
+      }
+    }
+    seenIds.set(item.id, upper);
+
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      `<td><b>${item.fileName}</b></td>` +
+      `<td>${item.displayName}</td>` +
+      `<td>${gName}</td>` +
+      `<td>${hexId(item.id)}</td>` +
+      `<td>${formatBytes(item.bytes.length)}</td>` +
+      `<td style="color:${color};">${badge}</td>` +
+      `<td style="text-align:right;"><button class="secondary sm" data-rm="${idx}" title="Remove">×</button></td>`;
+    tr.querySelector(`[data-rm="${idx}"]`).addEventListener("click", () => {
+      queue.splice(idx, 1);
+      renderQueue();
+    });
+    tbody.appendChild(tr);
+  });
+
+  btn.textContent = queue.length === 1 ? "Install to Pedal" : `Install ${queue.length} Effects to Pedal`;
+  btn.disabled = busy || hasBlocker || !navigator.requestMIDIAccess;
+  if (hasBlocker) {
     chk.className = "status err";
-    chk.textContent = `⚠ Blocked: Effect ID 0x${staged.id.toString(16).padStart(8, "0")} collides with ${idCollision.effect} in ${scope}. Pick a different ID first.`;
-    btn.disabled = true;
-  } else if (sameFile) {
-    chk.className = "status warn";
-    chk.textContent = `Note: ${staged.fileName} already exists on the pedal — clicking Install will replace it.`;
-    btn.disabled = busy;
+    chk.textContent = "Resolve blocked files above (or enable Auto-renumber colliding IDs) before installing.";
   } else {
-    chk.className = "status ok";
-    chk.textContent = `✓ Effect ID 0x${staged.id.toString(16).padStart(8, "0")} is free across all ${effects.length} entries in ${scope}.`;
-    btn.disabled = busy;
+    chk.className = "status";
+    chk.textContent = `${queue.length} file${queue.length === 1 ? "" : "s"} queued (${formatBytes(totalBytes)} total) — live FLST_SEQ.ZT2 & flash space verified before writing.`;
   }
 }
 
-function stageZd2(bytes, fileName, sourceLabel = "") {
-  try {
-    staged = parseZd2Meta(bytes, fileName);
-    const gName = GROUP_NAMES[staged.group] || ("0x" + staged.group.toString(16));
-    document.getElementById("stagedMeta").innerHTML =
-      `<span>File: <b>${staged.fileName}</b></span>` +
-      `<span>Size: <b>${staged.bytes.length} B</b></span>` +
-      `<span>Name: <b>${staged.displayName}</b></span>` +
-      `<span>Category: <b>${gName}</b></span>` +
-      `<span>ID: <b>0x${staged.id.toString(16).padStart(8, "0")}</b></span>` +
-      `<span>Ver: <b>${staged.version}</b></span>` +
-      (sourceLabel ? `<span>From: <b>${sourceLabel}</b></span>` : "");
-    document.getElementById("uploadStatus").classList.add("hidden");
-    updateStagedCheck();
-  } catch (e) {
-    staged = null;
-    document.getElementById("stagedBox").classList.add("hidden");
-    setConnMsg(e.message, "err");
+async function addFilesToQueue(fileList) {
+  const dropNote = document.getElementById("dropNote");
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+
+  let added = 0;
+  let skipped = 0;
+  const errors = [];
+
+  for (const f of files) {
+    if (!/\.zd2$/i.test(f.name)) {
+      skipped++;
+      continue;
+    }
+    try {
+      const buf = await f.arrayBuffer();
+      const meta = parseZd2Meta(new Uint8Array(buf), f.name);
+      const existingIdx = queue.findIndex(q => q.fileName.toUpperCase() === meta.fileName.toUpperCase());
+      if (existingIdx !== -1) queue[existingIdx] = meta;
+      else queue.push(meta);
+      added++;
+    } catch (e) {
+      errors.push(e.message);
+    }
   }
+
+  const parts = [];
+  if (skipped) parts.push(`Skipped ${skipped} non-.ZD2 file${skipped === 1 ? "" : "s"} (e.g. .json / .BMP sidecars).`);
+  if (errors.length) parts.push(errors.join(" "));
+  if (parts.length) {
+    dropNote.className = errors.length ? "status err" : "status warn";
+    dropNote.textContent = parts.join(" ");
+    dropNote.classList.remove("hidden");
+  } else {
+    dropNote.classList.add("hidden");
+  }
+
+  if (added) document.getElementById("uploadStatus").classList.add("hidden");
+  renderQueue();
 }
 
 async function readPedalEffects() {
@@ -958,14 +573,17 @@ async function readPedalEffects() {
   connProgress.classList.remove("hidden");
   connProgressBar.style.width = "10%";
   try {
-    const client = await ensureMidiClient();
-    setConnMsg("Reading disk usage & FLST_SEQ.ZT2...");
-    await client.withSession(async () => {
-      const du = await client.diskUsage();
-      if (du) {
-        diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
-        diskPill.classList.remove("hidden");
+    const client = await connectPedal();
+    setConnMsg("Identifying pedal & reading FLST_SEQ.ZT2...");
+    let identity = null;
+    await client.withSession(async (idInfo) => {
+      identity = idInfo;
+      if (identity && identity.unsupported) {
+        throw new Error(`Connected pedal is ${identity.label}, which requires .ZIC/.ZIR assets and is not supported here.`);
       }
+      updatePedalPill(identity, client.input.name);
+      const du = await client.diskUsage();
+      updateDiskPill(du);
       const exists = await client.fileCheck("FLST_SEQ.ZT2");
       if (!exists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
       flstRaw = await client.fileDownload("FLST_SEQ.ZT2", (n) => {
@@ -979,7 +597,8 @@ async function readPedalEffects() {
     cachedFlstParsed = flstParsed;
     cacheFlst(flstRaw);
     connProgressBar.style.width = "100%";
-    setConnMsg(`Loaded FLST_SEQ.ZT2 (${flstRaw.length} B, ${allFlstEffects().length} effects).`, "ok");
+    const modelNote = identity ? ` from ${identity.label}` : "";
+    setConnMsg(`Loaded FLST_SEQ.ZT2${modelNote} (${flstRaw.length} B, ${flstEntries(flstParsed).length} effects).`, "ok");
     renderEffectsTable();
   } catch (e) {
     setConnMsg(e.message, "err");
@@ -1004,9 +623,10 @@ async function downloadEffectFromPedal(fileName) {
   if (busy) return;
   setBusy(true);
   try {
-    const client = await ensureMidiClient();
+    const client = await connectPedal();
     setConnMsg(`Downloading ${fileName}...`);
-    const data = await client.withSession(async () => {
+    const data = await client.withSession(async (identity) => {
+      updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
       return await client.fileDownload(fileName);
@@ -1024,9 +644,10 @@ async function handoffFromPedal(fileName, targetPage) {
   if (busy) return;
   setBusy(true);
   try {
-    const client = await ensureMidiClient();
+    const client = await connectPedal();
     setConnMsg(`Downloading ${fileName} for ${targetPage}...`);
-    const data = await client.withSession(async () => {
+    const data = await client.withSession(async (identity) => {
+      updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash.`);
       return await client.fileDownload(fileName);
@@ -1047,11 +668,12 @@ async function uninstallEffectFromPedal(fileName) {
   if (!confirm(`Uninstall ${fileName} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
   setBusy(true);
   try {
-    const client = await ensureMidiClient();
+    const client = await connectPedal();
     setConnMsg(`Uninstalling ${fileName}...`);
     const updatedFlst = flstRemoveEffect(flstParsed, fileName);
     const updatedBytes = buildFlstZt2(updatedFlst);
-    const du = await client.withSession(async () => {
+    const du = await client.withSession(async (identity) => {
+      updatePedalPill(identity, client.input.name);
       const exists = await client.fileCheck(fileName);
       if (exists) await client.fileDelete(fileName);
       await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
@@ -1062,7 +684,7 @@ async function uninstallEffectFromPedal(fileName) {
     cachedFlstParsed = flstParsed;
     fileSizes.delete(fileName.toUpperCase());
     cacheFlst(flstRaw);
-    if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
+    updateDiskPill(du);
     renderEffectsTable();
     setConnMsg(`Uninstalled ${fileName} and updated FLST_SEQ.ZT2. Power-cycle your pedal to apply.`, "ok");
   } catch (e) {
@@ -1073,7 +695,7 @@ async function uninstallEffectFromPedal(fileName) {
 }
 
 document.getElementById("installBtn").addEventListener("click", async () => {
-  if (!staged || busy) return;
+  if (!queue.length || busy) return;
   const upSt = document.getElementById("uploadStatus");
   const upProg = document.getElementById("uploadProgress");
   const upBar = document.getElementById("uploadProgressBar");
@@ -1081,73 +703,41 @@ document.getElementById("installBtn").addEventListener("click", async () => {
   upProg.classList.remove("hidden");
   upBar.style.width = "5%";
   upSt.className = "status";
-  upSt.textContent = "Checking live FLST_SEQ.ZT2 on pedal...";
+  upSt.textContent = "Checking pedal & live FLST_SEQ.ZT2...";
   upSt.classList.remove("hidden");
 
   try {
-    const client = await ensureMidiClient();
-    let updatedFlst, updatedBytes, du;
-    await client.withSession(async () => {
-      const liveExists = await client.fileCheck("FLST_SEQ.ZT2");
-      if (!liveExists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
-      const liveRaw = await client.fileDownload("FLST_SEQ.ZT2");
-      const liveParsed = parseFlstZt2(liveRaw);
-      flstRaw = liveRaw;
-      flstParsed = liveParsed;
-      cachedFlstParsed = liveParsed;
-      cacheFlst(liveRaw);
-
-      const collision = flstEntries(liveParsed).find(
-        e => e.id === staged.id && e.effect.toUpperCase() !== staged.fileName.toUpperCase()
-      );
-      if (collision) {
-        throw new Error(`Blocked: Effect ID 0x${staged.id.toString(16).padStart(8, "0")} collides with ${collision.effect} on your pedal.`);
+    const res = await installEffectsToPedal(
+      queue.map(q => ({ fileName: q.fileName, bytes: q.bytes })),
+      {
+        autoRenumber: document.getElementById("autoRenumber").checked,
+        verifyReadback: document.getElementById("verifyReadback").checked,
+        onStatus: (msg) => { upSt.textContent = msg; },
+        onProgress: (pct) => { upBar.style.width = pct + "%"; },
       }
-
-      upSt.textContent = `Uploading ${staged.fileName}...`;
-      upBar.style.width = "15%";
-      await client.fileUpload(staged.fileName, staged.bytes, (sent, total) => {
-        upBar.style.width = (15 + Math.round((sent / total) * 55)) + "%";
-      });
-
-      if (document.getElementById("verifyReadback").checked) {
-        upSt.textContent = `Verifying ${staged.fileName} readback...`;
-        const rb = await client.fileDownload(staged.fileName);
-        if (rb.length !== staged.bytes.length || crc32(rb) !== crc32(staged.bytes)) {
-          throw new Error("Readback verification failed! File on flash does not match uploaded bytes.");
-        }
-        upBar.style.width = "85%";
-      }
-
-      upSt.textContent = "Updating FLST_SEQ.ZT2...";
-      updatedFlst = flstAddEffect(liveParsed, staged.fileName, staged.version, staged.id);
-      updatedBytes = buildFlstZt2(updatedFlst);
-      await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
-      du = await client.diskUsage();
-    });
-    flstRaw = updatedBytes;
-    flstParsed = updatedFlst;
+    );
+    updatePedalPill(res.identity, res.portName);
+    updateDiskPill(res.diskUsage);
+    flstRaw = res.flstRaw;
+    flstParsed = res.flstParsed;
     cachedFlstParsed = flstParsed;
-    fileSizes.set(staged.fileName.toUpperCase(), staged.bytes.length);
-    cacheFlst(flstRaw);
-    upBar.style.width = "100%";
-
-    if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
+    fileSizes = res.fileSizes;
     renderEffectsTable();
+
+    const renumList = res.installed
+      .filter(i => i.renumberedFrom !== null)
+      .map(i => `${i.fileName}: ${hexId(i.renumberedFrom)}→${hexId(i.id)}`);
+    const renumNote = renumList.length ? `\nAuto-renumbered: ${renumList.join(", ")}` : "";
+    const names = res.installed.map(i => i.fileName).join(", ");
     upSt.className = "status ok";
-    upSt.textContent = `✓ Installed ${staged.fileName} (id=0x${staged.id.toString(16).padStart(8, "0")}) and updated FLST_SEQ.ZT2. Power-cycle your pedal now!`;
+    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names}) and updated FLST_SEQ.ZT2.${renumNote}\nPower-cycle your pedal now!`;
+    queue = [];
   } catch (e) {
     upSt.className = "status err";
     upSt.textContent = `Error: ${e.message}`;
   } finally {
     setTimeout(() => upProg.classList.add("hidden"), 500);
     setBusy(false);
-  }
-});
-
-window.addEventListener("pagehide", () => {
-  if (midiClient && midiClient.pcMode) {
-    try { midiClient.output.send(new Uint8Array([0xF0, 0x52, 0x00, 0x6E, 0x53, 0xF7])); } catch {}
   }
 });
 
@@ -1159,17 +749,19 @@ document.getElementById("sizeSortTh").addEventListener("click", () => {
 });
 document.getElementById("searchFx").addEventListener("input", renderEffectsTable);
 document.getElementById("groupFilter").addEventListener("change", renderEffectsTable);
+document.getElementById("autoRenumber").addEventListener("change", renderQueue);
 document.getElementById("clearStagedBtn").addEventListener("click", () => {
-  staged = null;
-  updateStagedCheck();
+  queue = [];
+  document.getElementById("dropNote").classList.add("hidden");
+  renderQueue();
 });
 
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", e => {
-  const f = e.target.files[0];
-  if (f) f.arrayBuffer().then(b => stageZd2(new Uint8Array(b), f.name));
+  addFilesToQueue(e.target.files);
+  fileInput.value = "";
 });
 ["dragenter", "dragover"].forEach(evt =>
   drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
@@ -1178,32 +770,17 @@ fileInput.addEventListener("change", e => {
   drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
 );
 drop.addEventListener("drop", e => {
-  const f = e.dataTransfer.files[0];
-  if (f) f.arrayBuffer().then(b => stageZd2(new Uint8Array(b), f.name));
+  addFilesToQueue(e.dataTransfer.files);
 });
 
-// Check browser WebMIDI support & any 1-click handoff from index.html / port.html
 if (!navigator.requestMIDIAccess) {
   const bw = document.getElementById("browserWarn");
   bw.textContent = "This browser does not support WebMIDI (Safari and Firefox don't enable it by default). Open this page in Chrome, Edge, or Opera over HTTPS or localhost to connect your pedal.";
   bw.classList.remove("hidden");
 }
 
-try {
-  const cachedFlst = sessionStorage.getItem("zoom_zd2_flst_cache_v1");
-  if (cachedFlst) cachedFlstParsed = parseFlstZt2(base64ToBytes(cachedFlst));
-} catch {}
-
-try {
-  const pending = sessionStorage.getItem("zoom_zd2_pending_upload_v1");
-  if (pending) {
-    sessionStorage.removeItem("zoom_zd2_pending_upload_v1");
-    const { fileName, bytesBase64, from } = JSON.parse(pending);
-    if (fileName && bytesBase64) {
-      stageZd2(base64ToBytes(bytesBase64), fileName, from || "patcher");
-    }
-  }
-} catch {}
+const cached = loadCachedFlst();
+if (cached) cachedFlstParsed = cached.parsed;
 </script>
 </body>
 </html>
