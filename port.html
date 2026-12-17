@@ -9,15 +9,39 @@
   :root {
     --bg: #111317;
     --card: #1a1d24;
+    --surface: #12151b;
     --border: #2c313c;
     --text: #e8ecf2;
     --muted: #9aa3b2;
     --accent: #4f9cf9;
     --accent-hover: #6cb0ff;
+    --btn-text: #0b0e14;
     --ok: #38c172;
     --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.1);
+    --warn-border: rgba(245, 158, 11, 0.4);
+    --warn-text: #fcd34d;
     --err: #ef4444;
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --surface: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --btn-text: #ffffff;
+      --ok: #1a7f37;
+      --warn: #9a6700;
+      --warn-bg: #fff8c5;
+      --warn-border: #d4a72c;
+      --warn-text: #6f4c00;
+      --err: #cf222e;
+    }
   }
   * { box-sizing: border-box; }
   body {
@@ -85,9 +109,9 @@
   }
   .meta b { color: var(--text); }
   .warn-box {
-    background: rgba(245, 158, 11, 0.1);
-    border: 1px solid rgba(245, 158, 11, 0.4);
-    color: #fcd34d;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
     border-radius: 8px;
     padding: 0.65rem 0.85rem;
     font-size: 0.84rem;
@@ -108,7 +132,7 @@
   @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
   input[type="text"], select {
     width: 100%;
-    background: #12151b;
+    background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -126,19 +150,38 @@
     margin-top: 0.3rem;
     line-height: 1.4;
   }
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  @media (max-width: 560px) { .btn-row { grid-template-columns: 1fr; } }
   button.primary {
     width: 100%;
     padding: 0.75rem 1rem;
     border: none;
     border-radius: 8px;
     background: var(--accent);
-    color: #0b0e14;
+    color: var(--btn-text);
     font-weight: 600;
     font-size: 0.98rem;
     cursor: pointer;
     transition: background 0.15s;
   }
   button.primary:hover { background: var(--accent-hover); }
+  button.secondary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  button.secondary:hover { border-color: var(--accent); }
   .status {
     margin-top: 0.75rem;
     font-size: 0.88rem;
@@ -162,6 +205,7 @@
   <nav class="nav">
     <a href="index.html">Pedalize Effect</a>
     <a href="port.html" class="active">Cross-Load Effect</a>
+    <a href="loader.html">Effect Loader</a>
   </nav>
 
   <h1>Cross-Load Zoom .ZD2 Effects Between Pedals</h1>
@@ -223,7 +267,10 @@
       <div></div>
     </div>
 
-    <button id="portBtn" class="primary">Download Adapted .ZD2</button>
+    <div class="btn-row">
+      <button id="portBtn" class="primary">Download Adapted .ZD2</button>
+      <button id="sendLoaderBtn" class="secondary">Send to Effect Loader →</button>
+    </div>
     <div id="portStatus" class="status hidden"></div>
   </div>
 
@@ -553,16 +600,31 @@ document.getElementById("flstInput").addEventListener("change", e => {
   });
 });
 
+function bytesToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 function handleFile(file) {
+  file.arrayBuffer().then(buf => handleBytes(new Uint8Array(buf), file.name));
+}
+
+function handleBytes(raw, fileName) {
   const errEl = document.getElementById("loadError");
   const edEl = document.getElementById("editor");
   const stEl = document.getElementById("portStatus");
   errEl.classList.add("hidden");
   stEl.classList.add("hidden");
 
-  file.arrayBuffer().then(buf => {
-    try {
-      const raw = new Uint8Array(buf);
+  try {
       if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
         throw new Error("Not a valid .ZD2 (ZDLF) file.");
       }
@@ -572,11 +634,11 @@ function handleFile(file) {
       const origGroupName = (GROUPS[origGroup] ? GROUPS[origGroup].name : readCString(raw, 0x6F, 11));
       const elfStart = findBytes(raw, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
 
-      loaded = { raw, fileName: file.name, origGroup, origId, origName, origGroupName, elfStart };
+      loaded = { raw, fileName, origGroup, origId, origName, origGroupName, elfStart };
       userEditedId = false;
 
       document.getElementById("meta").innerHTML =
-        `<span>File: <b>${file.name}</b></span>` +
+        `<span>File: <b>${fileName}</b></span>` +
         `<span>Size: <b>${raw.length} B</b></span>` +
         `<span>Name: <b>${origName}</b></span>` +
         `<span>Group: <b>${origGroupName} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
@@ -585,17 +647,16 @@ function handleFile(file) {
       const targetKey = targetPedalSel.value;
       populateGroups(targetKey, defaultTargetGroup(origGroup, targetKey));
       document.getElementById("displayName").value = origName;
-      const baseStem = file.name.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
+      const baseStem = fileName.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
       document.getElementById("outFile").value = baseStem.slice(0, 8).toUpperCase() + ".ZD2";
 
       refreshSuggestions();
       edEl.classList.remove("hidden");
-    } catch (e) {
-      edEl.classList.add("hidden");
-      errEl.textContent = e.message;
-      errEl.classList.remove("hidden");
-    }
-  });
+  } catch (e) {
+    edEl.classList.add("hidden");
+    errEl.textContent = e.message;
+    errEl.classList.remove("hidden");
+  }
 }
 
 function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, targetGroup, newId, displayName) {
@@ -643,22 +704,27 @@ function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, t
   return { out, newCrc };
 }
 
+function runPortFromForm() {
+  const targetKey = targetPedalSel.value;
+  const targetGroup = parseInt(targetGroupSel.value, 10);
+  const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
+  if (!displayName) throw new Error("Display name cannot be empty.");
+  const newId = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
+  if (Number.isNaN(newId)) throw new Error("Enter a valid hex Effect ID.");
+
+  const outFile = document.getElementById("outFile").value.trim() || "PORT_FX.ZD2";
+  const { out, newCrc } = buildPortedZd2(
+    loaded.raw, loaded.origGroup, loaded.origId, loaded.origName, loaded.elfStart,
+    targetKey, targetGroup, newId, displayName
+  );
+  return { out, outFile, targetKey, targetGroup, newId, newCrc };
+}
+
 document.getElementById("portBtn").addEventListener("click", () => {
   const stEl = document.getElementById("portStatus");
   if (!loaded) return;
   try {
-    const targetKey = targetPedalSel.value;
-    const targetGroup = parseInt(targetGroupSel.value, 10);
-    const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
-    if (!displayName) throw new Error("Display name cannot be empty.");
-    const newId = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
-    if (Number.isNaN(newId)) throw new Error("Enter a valid hex Effect ID.");
-
-    const outFile = document.getElementById("outFile").value.trim() || "PORT_FX.ZD2";
-    const { out, newCrc } = buildPortedZd2(
-      loaded.raw, loaded.origGroup, loaded.origId, loaded.origName, loaded.elfStart,
-      targetKey, targetGroup, newId, displayName
-    );
+    const { out, outFile, targetKey, targetGroup, newId, newCrc } = runPortFromForm();
 
     const blob = new Blob([out], { type: "application/octet-stream" });
     const a = document.createElement("a");
@@ -682,6 +748,27 @@ document.getElementById("portBtn").addEventListener("click", () => {
   }
 });
 
+document.getElementById("sendLoaderBtn").addEventListener("click", () => {
+  const stEl = document.getElementById("portStatus");
+  if (!loaded) return;
+  try {
+    const { out, outFile, newId } = runPortFromForm();
+    const pairKey = currentPortKey();
+    savedIds.set(newId, { file: outFile, key: pairKey });
+    persistSavedIds(savedIds);
+    sessionStorage.setItem("zoom_zd2_pending_upload_v1", JSON.stringify({
+      fileName: outFile,
+      bytesBase64: bytesToBase64(out),
+      from: "Cross-Load Effect",
+    }));
+    window.location.href = "loader.html";
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+    stEl.classList.remove("hidden");
+  }
+});
+
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
@@ -697,6 +784,15 @@ fileInput.addEventListener("change", e => {
 drop.addEventListener("drop", e => {
   if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
 });
+
+try {
+  const incoming = sessionStorage.getItem("zoom_zd2_incoming_file_v1");
+  if (incoming) {
+    sessionStorage.removeItem("zoom_zd2_incoming_file_v1");
+    const { fileName, bytesBase64 } = JSON.parse(incoming);
+    if (fileName && bytesBase64) handleBytes(base64ToBytes(bytesBase64), fileName);
+  }
+} catch {}
 </script>
 </body>
 </html>

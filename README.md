@@ -22,10 +22,11 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
    python3 port_zd2.py AG_PUSL.ZD2
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
    ```
+4. **Browser WebMIDI Effect Loader (`loader.html`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) directly from Chrome, Edge, or Opera over USB WebMIDI to inspect installed effects, back up `FLST_SEQ.ZT2`, download `.ZD2` files, and safely install or uninstall effects (with live duplicate-ID blocking and readback CRC verification). Supports 1-click handoff in both directions with `index.html` and `port.html`. All web pages automatically follow your OS dark/light theme.
 
 ## Installing the Patched `.ZD2`
 
-Install the patched `.ZD2` onto your pedal using [`zoom-zt2`](https://github.com/mungewell/zoom-zt2) or Zoom Effect Manager, then **power-cycle the pedal** so it indexes the new effect. Always back up your pedal first.
+Install the patched `.ZD2` onto your pedal using the built-in **Effect Loader (`loader.html`)**, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2), or Zoom Effect Manager, then **power-cycle the pedal** so it indexes the new effect. Always back up your pedal first.
 
 - **Effect IDs:** By default, both tools auto-pick a deterministic ID from a safe custom range (`0x0b001000`–`0x0b007fff`), well clear of all official Zoom `PEDAL` IDs (`0x0b000010`–`0x0b000100`). For 100% certainty against your pedal's existing effects, you can optionally load your `FLST_SEQ.ZT2` in `index.html` or pass `--flst FLST_SEQ.ZT2` to `pedalize_zd2.py` (or inspect IDs with `zoomzt2.py -s FLST_SEQ.ZT2`).
 - **If an Effect ID ever collides:** Selecting a category on the pedal will show only *"Missing effect / Not found"* and *"Bypass"*. Your pedal isn't harmed — simply uninstall the `.ZD2` you just added (`zoomzt2.py -U <FILE.ZD2>` or via Zoom Effect Manager) and power-cycle the pedal to restore all effects.

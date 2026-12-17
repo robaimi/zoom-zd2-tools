@@ -6,8 +6,11 @@ Technical context and invariants for AI coding assistants working on `zoom-zd2-t
 
 - `index.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI).
 - `port.html` / `port_zd2.py` — Cross-loader for porting `.ZD2` effects between compatible Zoom pedals (browser + stdlib-only Python CLI).
+- `loader.html` — Browser WebMIDI effect loader (Chrome/Edge/Opera) implementing the Zoom SysEx file-transfer protocol (`FLST_SEQ.ZT2` read/write, `.ZD2` download/upload/delete, readback CRC check, duplicate-ID blocking, MS Plus blocking).
+- **1-click handoff (`sessionStorage`):** `index.html` and `port.html` pass staged outputs to `loader.html` via `zoom_zd2_pending_upload_v1`; `loader.html` passes pedal-downloaded `.ZD2` files back via `zoom_zd2_incoming_file_v1`.
+- **Theming:** All web pages respect OS dark/light mode via `@media (prefers-color-scheme: light)` CSS variables.
 - Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
-- **Parity invariant:** Each browser page (`index.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs.
+- **Parity invariant:** Each browser page (`index.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `loader.html`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
 
 ## Hardware-Verified Zoom G1X FOUR `.ZD2` Rules
 
