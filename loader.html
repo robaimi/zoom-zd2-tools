@@ -706,6 +706,10 @@ function downloadBlob(bytes, fileName) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+function cacheFlst(bytes) {
+  try { sessionStorage.setItem("zoom_zd2_flst_cache_v1", bytesToBase64(bytes)); } catch {}
+}
+
 let midiClient = null;
 let flstRaw = null;
 let flstParsed = null;
@@ -869,6 +873,7 @@ async function refreshPedalState() {
       connProgressBar.style.width = Math.min(95, Math.round((n / 8502) * 100)) + "%";
     });
     flstParsed = parseFlstZt2(flstRaw);
+    cacheFlst(flstRaw);
     connProgressBar.style.width = "100%";
     setConnMsg(`Loaded FLST_SEQ.ZT2 (${flstRaw.length} B, ${allFlstEffects().length} effects).`, "ok");
     renderEffectsTable();
@@ -931,6 +936,7 @@ async function uninstallEffectFromPedal(fileName) {
     await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
+    cacheFlst(flstRaw);
     const du = await midiClient.diskUsage();
     if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
     renderEffectsTable();
@@ -974,6 +980,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
     await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
+    cacheFlst(flstRaw);
     upBar.style.width = "100%";
 
     const du = await midiClient.diskUsage();

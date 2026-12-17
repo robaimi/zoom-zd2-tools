@@ -786,6 +786,11 @@ drop.addEventListener("drop", e => {
 });
 
 try {
+  const cachedFlst = sessionStorage.getItem("zoom_zd2_flst_cache_v1");
+  if (cachedFlst) flstIds = parseFlstIds(base64ToBytes(cachedFlst));
+} catch {}
+
+try {
   const incoming = sessionStorage.getItem("zoom_zd2_incoming_file_v1");
   if (incoming) {
     sessionStorage.removeItem("zoom_zd2_incoming_file_v1");
