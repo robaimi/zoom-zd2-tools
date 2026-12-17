@@ -286,12 +286,17 @@ function writePaddedAscii(bytes, start, len, str) {
   }
 }
 
+function normName(s) {
+  return s.replace(/\s+/g, "").toLowerCase();
+}
+
 function parsePrmeNames(bytes) {
   const idx = findBytes(bytes, enc.encode("PRME"));
   if (idx === -1) throw new Error("PRME chunk not found in this file.");
   const size = readU32(bytes, idx + 4);
   const raw = readCString(bytes, idx + 8, size);
-  const parsed = JSON.parse(raw);
+  const cleaned = raw.replace(/,\s*([}\]])/g, "$1");
+  const parsed = JSON.parse(cleaned);
   const names = (parsed.Parameters || []).map(p => p.name || "");
   if (!names.length) throw new Error("No parameters found in PRME metadata.");
   return names;
@@ -300,45 +305,77 @@ function parsePrmeNames(bytes) {
 function findElfParamTable(bytes, paramNames) {
   const elfStart = findBytes(bytes, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
   if (elfStart === -1) throw new Error("Embedded ELF binary not found.");
-  const key0 = new Uint8Array([...enc.encode(paramNames[0]), 0]);
-  let pos = elfStart;
-  while (true) {
-    const hit = findBytes(bytes, key0, pos);
-    if (hit === -1) throw new Error("Could not locate 56-byte ELF parameter table.");
-    if (hit + 56 * paramNames.length <= bytes.length) {
-      let ok = true;
-      for (let i = 0; i < paramNames.length; i++) {
-        if (readCString(bytes, hit + i * 56, 12) !== paramNames[i]) {
-          ok = false;
-          break;
-        }
-      }
-      if (ok) return { elfStart, tableOff: hit };
+  const expectedSet = new Set(paramNames.map(normName));
+  const firstNorm = normName(paramNames[0]);
+  const nParams = paramNames.length;
+
+  function checkAt(hit) {
+    if (hit + 56 * nParams > bytes.length) return null;
+    const elfNames = [];
+    const seen = new Set();
+    for (let i = 0; i < nParams; i++) {
+      const nm = readCString(bytes, hit + i * 56, 12);
+      const nn = normName(nm);
+      if (!expectedSet.has(nn) || seen.has(nn)) return null;
+      seen.add(nn);
+      elfNames.push(nm);
     }
-    pos = hit + 1;
+    return seen.size === nParams ? elfNames : null;
   }
+
+  for (const anchor of [paramNames[0], paramNames[0].toUpperCase(), paramNames[0].toLowerCase()]) {
+    const key = new Uint8Array([...enc.encode(anchor), 0]);
+    let pos = elfStart;
+    while (true) {
+      const hit = findBytes(bytes, key, pos);
+      if (hit === -1) break;
+      const elfNames = checkAt(hit);
+      if (elfNames) return { elfStart, tableOff: hit, elfNames };
+      pos = hit + 1;
+    }
+  }
+
+  for (let hit = elfStart; hit <= bytes.length - 56 * nParams; hit += 4) {
+    if (normName(readCString(bytes, hit, 12)) !== firstNorm) continue;
+    const elfNames = checkAt(hit);
+    if (elfNames) return { elfStart, tableOff: hit, elfNames };
+  }
+
+  throw new Error("Could not locate 56-byte ELF parameter table.");
 }
 
 function patchPrmJson(bytes, tag, targetIdx) {
   const idx = findBytes(bytes, enc.encode(tag));
-  if (idx === -1) return;
+  if (idx === -1) return bytes;
   const size = readU32(bytes, idx + 4);
   const text = dec.decode(bytes.subarray(idx + 8, idx + 8 + size));
   const re = /"pedal"\s*:\s*(true|false)/g;
   const matches = [];
   let m;
   while ((m = re.exec(text)) !== null) matches.push(m);
-  if (targetIdx >= matches.length) return;
+  if (targetIdx >= matches.length) return bytes;
 
-  const chars = Array.from(text);
-  matches.forEach((match, i) => {
+  let outText = text;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const match = matches[i];
     const valStart = match.index + match[0].length - match[1].length;
     const spanLen = match[1].length;
-    const repl = (i === targetIdx ? "true" : "false").padEnd(spanLen, " ").slice(0, spanLen);
-    for (let k = 0; k < spanLen; k++) chars[valStart + k] = repl[k];
-  });
-  const encoded = enc.encode(chars.join(""));
-  if (encoded.length === size) bytes.set(encoded, idx + 8);
+    const want = (i === targetIdx) ? "true" : "false";
+    const repl = want.length <= spanLen ? want.padEnd(spanLen, " ") : want;
+    outText = outText.slice(0, valStart) + repl + outText.slice(valStart + spanLen);
+  }
+
+  const encoded = enc.encode(outText);
+  if (encoded.length === size) {
+    bytes.set(encoded, idx + 8);
+    return bytes;
+  }
+  const resized = new Uint8Array(bytes.length - size + encoded.length);
+  resized.set(bytes.subarray(0, idx + 8), 0);
+  writeU32(resized, idx + 4, encoded.length);
+  resized.set(encoded, idx + 8);
+  resized.set(bytes.subarray(idx + 8 + size), idx + 8 + encoded.length);
+  return resized;
 }
 
 let loaded = null;
@@ -360,9 +397,9 @@ function handleFile(file) {
       const origName = readCString(raw, 0x64, 11);
       const origGroup = readCString(raw, 0x6F, 11);
       const paramNames = parsePrmeNames(raw);
-      const { elfStart, tableOff } = findElfParamTable(raw, paramNames);
+      const { elfStart, tableOff, elfNames } = findElfParamTable(raw, paramNames);
 
-      loaded = { raw, fileName: file.name, origId, origName, origGroup, paramNames, elfStart, tableOff };
+      loaded = { raw, fileName: file.name, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff };
 
       document.getElementById("meta").innerHTML =
         `<span>File: <b>${file.name}</b></span>` +
@@ -373,7 +410,7 @@ function handleFile(file) {
 
       const listEl = document.getElementById("paramList");
       listEl.innerHTML = "";
-      let defaultPick = paramNames.findIndex(n => n.toUpperCase() === "VOL");
+      let defaultPick = elfNames.findIndex(n => n.toUpperCase() === "VOL");
       if (defaultPick === -1) defaultPick = 0;
 
       const maxInput = document.getElementById("maxVal");
@@ -384,10 +421,10 @@ function handleFile(file) {
         maxInput.min = "1";
         maxInput.max = String(nativeMax);
         maxInput.value = String(nativeMax);
-        maxHint.textContent = `Native max for ${paramNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
+        maxHint.textContent = `Native max for ${elfNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
       }
 
-      paramNames.forEach((name, i) => {
+      elfNames.forEach((name, i) => {
         const recOff = tableOff + i * 56;
         const maxVal = readU32(raw, recOff + 12);
         const defVal = readU32(raw, recOff + 16);
@@ -429,6 +466,7 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     const picked = document.querySelector('input[name="targetParam"]:checked');
     if (!picked) throw new Error("Select a parameter to bind.");
     const targetIdx = parseInt(picked.value, 10);
+    const prmeIdx = loaded.paramNames.findIndex(n => normName(n) === normName(loaded.elfNames[targetIdx]));
     const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
     if (!displayName) throw new Error("Display name cannot be empty.");
 
@@ -445,11 +483,11 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     const nativeMax = readU32(loaded.raw, targetRecOff + 12);
     const desiredMax = parseInt(document.getElementById("maxVal").value, 10);
     if (Number.isNaN(desiredMax) || desiredMax < 1 || desiredMax > nativeMax) {
-      throw new Error(`Max Value must be between 1 and ${nativeMax} for ${loaded.paramNames[targetIdx]}.`);
+      throw new Error(`Max Value must be between 1 and ${nativeMax} for ${loaded.elfNames[targetIdx]}.`);
     }
 
     const outFile = document.getElementById("outFile").value.trim() || "PDL_FX.ZD2";
-    const out = new Uint8Array(loaded.raw);
+    let out = new Uint8Array(loaded.raw);
 
     if (document.getElementById("forceFlags").checked) {
       out.set(G1X_HEADER_FLAGS, 0x0C);
@@ -466,7 +504,7 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     enc.encode("PDLPEDAL").forEach((b, i) => tagBytes[i] = b);
     out.set(tagBytes, infoIdx + 12);
 
-    for (let i = 0; i < loaded.paramNames.length; i++) {
+    for (let i = 0; i < loaded.elfNames.length; i++) {
       const recOff = loaded.tableOff + i * 56;
       const flagOff = recOff + 0x30;
       if (i === targetIdx) {
@@ -487,8 +525,10 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     const nameHit = findBytes(out, needle, loaded.elfStart);
     if (nameHit !== -1) writePaddedAscii(out, nameHit, 12, displayName);
 
-    patchPrmJson(out, "PRME", targetIdx);
-    patchPrmJson(out, "PRMJ", targetIdx);
+    if (prmeIdx !== -1) {
+      out = patchPrmJson(out, "PRME", prmeIdx);
+      out = patchPrmJson(out, "PRMJ", prmeIdx);
+    }
 
     const newCrc = (crc32(out, 12, out.length - 16) ^ 0xFFFFFFFF) >>> 0;
     writeU32(out, 8, newCrc);
@@ -500,8 +540,9 @@ document.getElementById("patchBtn").addEventListener("click", () => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 
+    const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
     stEl.className = "status ok";
-    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · id=0x${newId.toString(16).padStart(8, "0")} · pedal=${loaded.paramNames[targetIdx]} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · id=0x${newId.toString(16).padStart(8, "0")} · pedal=${loaded.elfNames[targetIdx]}${maxNote} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
     stEl.classList.remove("hidden");
   } catch (e) {
     stEl.className = "status err";

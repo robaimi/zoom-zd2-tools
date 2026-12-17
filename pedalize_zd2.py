@@ -20,36 +20,65 @@ G1X_HEADER_FLAGS = bytes.fromhex("0700000001000100000000008000000000000000")
 PEDAL_GROUP = 0x0B
 
 
+def _norm_name(name: str) -> str:
+    return re.sub(r"\s+", "", name).lower()
+
+
 def parse_prme_names(data: bytes) -> list[str]:
     idx = data.find(b"PRME")
     if idx == -1:
         raise ValueError("PRME chunk not found in .ZD2 file")
     size = struct.unpack_from("<I", data, idx + 4)[0]
     raw_json = data[idx + 8 : idx + 8 + size].split(b"\x00")[0].decode("utf-8", errors="replace")
-    parsed = json.loads(raw_json)
+    # Some stock Zoom .ZD2 files contain trailing commas in PRME JSON
+    cleaned = re.sub(r",\s*([}\]])", r"\1", raw_json)
+    parsed = json.loads(cleaned)
     return [p["name"] for p in parsed.get("Parameters", [])]
 
 
-def find_elf_param_table(data: bytes, param_names: list[str]) -> int:
+def find_elf_param_table(data: bytes, param_names: list[str]) -> tuple[int, list[str]]:
     elf_start = data.find(b"\x7fELF")
     if elf_start == -1:
         raise ValueError("Embedded ELF binary not found in .ZD2 file")
     if not param_names:
         raise ValueError("No parameters listed in PRME chunk")
 
-    key0 = param_names[0].encode("ascii") + b"\x00"
-    pos = elf_start
-    while True:
-        hit = data.find(key0, pos)
-        if hit == -1:
-            raise ValueError(f"Could not locate 56-byte ELF parameter table for {param_names}")
-        if hit + 56 * len(param_names) <= len(data):
-            if all(
-                data[hit + i * 56 : hit + i * 56 + 12].split(b"\x00")[0].decode("ascii", errors="replace") == name
-                for i, name in enumerate(param_names)
-            ):
-                return hit
-        pos = hit + 1
+    expected_norms = {_norm_name(n) for n in param_names}
+    first_norm = _norm_name(param_names[0])
+    n_params = len(param_names)
+
+    # Scan for any candidate starting record matching one of the expected names
+    for anchor in (param_names[0], param_names[0].upper(), param_names[0].lower()):
+        key = anchor.encode("ascii", errors="ignore") + b"\x00"
+        pos = elf_start
+        while True:
+            hit = data.find(key, pos)
+            if hit == -1:
+                break
+            if hit + 56 * n_params <= len(data):
+                elf_names = [
+                    data[hit + i * 56 : hit + i * 56 + 12].split(b"\x00")[0].decode("ascii", errors="replace")
+                    for i in range(n_params)
+                ]
+                elf_norms = [_norm_name(n) for n in elf_names]
+                if len(set(elf_norms)) == n_params and set(elf_norms) == expected_norms:
+                    return hit, elf_names
+            pos = hit + 1
+
+    # Fallback: scan every 4-byte aligned offset in ELF for a matching first record
+    for hit in range(elf_start, len(data) - 56 * n_params, 4):
+        cand0 = data[hit : hit + 12].split(b"\x00")[0].decode("ascii", errors="ignore")
+        if _norm_name(cand0) != first_norm:
+            continue
+        elf_names = [
+            data[hit + i * 56 : hit + i * 56 + 12].split(b"\x00")[0].decode("ascii", errors="replace")
+            for i in range(n_params)
+        ]
+        elf_norms = [_norm_name(n) for n in elf_names]
+        if len(set(elf_norms)) == n_params and set(elf_norms) == expected_norms:
+            return hit, elf_names
+
+    raise ValueError(f"Could not locate 56-byte ELF parameter table for {param_names}")
 
 
 def patch_prm_json(data: bytearray, tag: bytes, target_index: int) -> None:
@@ -64,15 +93,24 @@ def patch_prm_json(data: bytearray, tag: bytes, target_index: int) -> None:
     if target_index >= len(matches):
         return
 
-    # Replace in-place preserving exact byte length (using trailing space after true)
-    new_text = list(text)
-    for i, m in enumerate(matches):
+    # Replace in reverse order; preserve exact chunk length when false->true (trailing space),
+    # and cleanly resize the chunk if a 4-byte true must become a 5-byte false.
+    parts = list(text)
+    for i in range(len(matches) - 1, -1, -1):
+        m = matches[i]
         span_len = m.end(1) - m.start(1)
-        replacement = ("true" if i == target_index else "false").ljust(span_len)[:span_len]
-        new_text[m.start(1) : m.end(1)] = list(replacement)
+        want = "true" if i == target_index else "false"
+        if len(want) <= span_len:
+            replacement = want.ljust(span_len)
+        else:
+            replacement = want
+        parts[m.start(1) : m.end(1)] = list(replacement)
 
-    encoded = "".join(new_text).encode("utf-8")
+    encoded = "".join(parts).encode("utf-8")
     if len(encoded) == size:
+        data[idx + 8 : idx + 8 + size] = encoded
+    else:
+        struct.pack_into("<I", data, idx + 4, len(encoded))
         data[idx + 8 : idx + 8 + size] = encoded
 
 
@@ -92,12 +130,16 @@ def pedalize_zd2(
         raise ValueError(f"Byte 2 of effect ID should be 0x00 for G1X FOUR visibility (got 0x{new_id:08x})")
 
     param_names = parse_prme_names(raw)
-    lookup = {n.lower(): i for i, n in enumerate(param_names)}
-    if param_name.lower() not in lookup:
-        raise ValueError(f"Parameter '{param_name}' not found. Available: {', '.join(param_names)}")
-    target_idx = lookup[param_name.lower()]
+    table_off, elf_names = find_elf_param_table(raw, param_names)
 
-    table_off = find_elf_param_table(raw, param_names)
+    prme_lookup = {_norm_name(n): i for i, n in enumerate(param_names)}
+    elf_lookup = {_norm_name(n): i for i, n in enumerate(elf_names)}
+    key = _norm_name(param_name)
+    if key not in prme_lookup:
+        raise ValueError(f"Parameter '{param_name}' not found. Available: {', '.join(param_names)}")
+    prme_idx = prme_lookup[key]
+    elf_idx = elf_lookup[key]
+
     out = bytearray(raw)
 
     # 1. Optional G1X FOUR target flags (0x0C..0x1F)
@@ -118,15 +160,15 @@ def pedalize_zd2(
     out[info_idx + 12 : info_idx + 24] = b"PDLPEDAL\x00\x00\x00\x00"
 
     # 4. ELF 56-byte parameter table: set bit 0x40 on target param flags (+0x30) and optional max ceiling
-    for i in range(len(param_names)):
+    for i in range(len(elf_names)):
         rec_off = table_off + i * 56
         flag_off = rec_off + 0x30
-        if i == target_idx:
+        if i == elf_idx:
             out[flag_off] |= 0x40
             if max_val is not None:
                 orig_max, orig_def, orig_14 = struct.unpack_from("<3I", out, rec_off + 12)
                 if max_val < 1 or max_val > orig_max:
-                    raise ValueError(f"--max must be between 1 and {orig_max} for '{param_names[i]}' (got {max_val})")
+                    raise ValueError(f"--max must be between 1 and {orig_max} for '{param_names[prme_idx]}' (got {max_val})")
                 if max_val < orig_max:
                     struct.pack_into("<I", out, rec_off + 12, max_val)
                     if orig_def > max_val:
@@ -145,8 +187,8 @@ def pedalize_zd2(
             out[name_hit : name_hit + 12] = display_name.encode("ascii")[:11].ljust(12, b"\x00")
 
     # 6. PRME / PRMJ JSON metadata
-    patch_prm_json(out, b"PRME", target_idx)
-    patch_prm_json(out, b"PRMJ", target_idx)
+    patch_prm_json(out, b"PRME", prme_idx)
+    patch_prm_json(out, b"PRMJ", prme_idx)
 
     # 7. Recompute inverted CRC32 over bytes [12:-16]
     crc = zlib.crc32(out[12:-16], 0) ^ 0xFFFFFFFF
@@ -187,10 +229,10 @@ def main() -> None:
         raw = f.read()
 
     param_names = parse_prme_names(raw)
-    table_off = find_elf_param_table(raw, param_names)
+    table_off, elf_names = find_elf_param_table(raw, param_names)
 
     if args.list:
-        print_param_table(args.input, raw, param_names, table_off)
+        print_param_table(args.input, raw, elf_names, table_off)
         return
 
     orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
@@ -210,7 +252,7 @@ def main() -> None:
         if not sys.stdin.isatty():
             sys.exit("Error: --param is required in non-interactive mode (or use --list to inspect parameters)")
         try:
-            rows = print_param_table(args.input, raw, param_names, table_off)
+            rows = print_param_table(args.input, raw, elf_names, table_off)
             print("Note: Patched effect is placed in PEDAL category (0x0b); 1 parameter per effect, 1 PEDAL effect per patch.\n")
             default_idx = next((i for i, (n, *_) in enumerate(rows) if n.upper() == "VOL"), 0)
             while True:
