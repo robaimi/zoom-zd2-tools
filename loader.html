@@ -256,13 +256,11 @@
 
   <div class="card">
     <div class="row">
-      <button id="connectBtn" class="primary">Connect Pedal</button>
-      <button id="disconnectBtn" class="secondary hidden">Disconnect</button>
-      <span id="connPill" class="pill">Disconnected</span>
-      <span id="diskPill" class="pill hidden"></span>
+      <button id="readPedalBtn" class="primary">Read Pedal Effects</button>
+      <button id="backupFlstBtn" class="secondary">Backup FLST_SEQ.ZT2</button>
       <div class="spacer"></div>
-      <button id="backupFlstBtn" class="secondary sm hidden">Download FLST_SEQ.ZT2</button>
-      <button id="refreshBtn" class="secondary sm hidden">Refresh</button>
+      <span id="pedalPill" class="pill hidden"></span>
+      <span id="diskPill" class="pill hidden"></span>
     </div>
     <div id="connStatus" class="status hidden"></div>
     <div id="connProgress" class="progress hidden"><div id="connProgressBar" class="progress-bar"></div></div>
@@ -730,10 +728,11 @@ function cacheFlst(bytes) {
 let midiClient = null;
 let flstRaw = null;
 let flstParsed = null;
+let cachedFlstParsed = null;
 let staged = null;
 let busy = false;
 
-const connPill = document.getElementById("connPill");
+const pedalPill = document.getElementById("pedalPill");
 const diskPill = document.getElementById("diskPill");
 const connStatus = document.getElementById("connStatus");
 const connProgress = document.getElementById("connProgress");
@@ -747,9 +746,35 @@ function setConnMsg(msg, cls = "") {
 
 function setBusy(v) {
   busy = v;
-  document.getElementById("refreshBtn").disabled = v;
+  document.getElementById("readPedalBtn").disabled = v;
   document.getElementById("backupFlstBtn").disabled = v;
   updateStagedCheck();
+}
+
+async function ensureMidiClient() {
+  if (midiClient && midiClient.input.state === "connected" && midiClient.output.state === "connected") {
+    return midiClient;
+  }
+  if (!navigator.requestMIDIAccess) {
+    throw new Error("WebMIDI is not supported in this browser. Use Chrome, Edge, or Opera.");
+  }
+  const access = await navigator.requestMIDIAccess({ sysex: true });
+  const inputs = Array.from(access.inputs.values());
+  const outputs = Array.from(access.outputs.values());
+  const msPlus = inputs.find(p => /ZOOM\s+MS\s+Plus/i.test(p.name));
+  const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
+  const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
+  if (!zIn || !zOut) {
+    if (msPlus) {
+      throw new Error(`Found ${msPlus.name}, which is an MS Plus pedal (needs .ZIC/.ZIR assets and is not supported by this loader yet).`);
+    }
+    throw new Error("No Zoom FOUR / n-series MIDI device found. Connect via USB data cable and power on the pedal.");
+  }
+  midiClient = new ZoomMidiClient(zIn, zOut);
+  pedalPill.textContent = zIn.name;
+  pedalPill.className = "pill ok";
+  pedalPill.classList.remove("hidden");
+  return midiClient;
 }
 
 function allFlstEffects() {
@@ -812,6 +837,15 @@ function renderEffectsTable() {
   }
 }
 
+function flstEntries(parsed) {
+  if (!parsed) return [];
+  const rows = [];
+  for (const g of parsed.groups) {
+    for (const fx of g.effects) rows.push({ ...fx, group: g.group });
+  }
+  return rows;
+}
+
 function updateStagedCheck() {
   const box = document.getElementById("stagedBox");
   const btn = document.getElementById("installBtn");
@@ -825,20 +859,23 @@ function updateStagedCheck() {
     btn.disabled = true;
     return;
   }
-  if (!midiClient || !flstParsed) {
-    chk.className = "status warn";
-    chk.textContent = "Connect your pedal above to check FLST_SEQ.ZT2 and install.";
-    btn.disabled = true;
+
+  const refFlst = flstParsed || cachedFlstParsed;
+  if (!refFlst) {
+    chk.className = "status";
+    chk.textContent = "Ready — clicking Install will verify live FLST_SEQ.ZT2 on your pedal before writing.";
+    btn.disabled = busy;
     return;
   }
 
-  const effects = allFlstEffects();
+  const effects = flstEntries(refFlst);
   const idCollision = effects.find(e => e.id === staged.id && e.effect.toUpperCase() !== staged.fileName.toUpperCase());
   const sameFile = effects.find(e => e.effect.toUpperCase() === staged.fileName.toUpperCase());
+  const scope = flstParsed ? "live FLST_SEQ.ZT2" : "last scan (live FLST_SEQ.ZT2 re-checked on install)";
 
   if (idCollision) {
     chk.className = "status err";
-    chk.textContent = `⚠ Blocked: Effect ID 0x${staged.id.toString(16).padStart(8, "0")} collides with ${idCollision.effect} in FLST_SEQ.ZT2. Pick a different ID first.`;
+    chk.textContent = `⚠ Blocked: Effect ID 0x${staged.id.toString(16).padStart(8, "0")} collides with ${idCollision.effect} in ${scope}. Pick a different ID first.`;
     btn.disabled = true;
   } else if (sameFile) {
     chk.className = "status warn";
@@ -846,7 +883,7 @@ function updateStagedCheck() {
     btn.disabled = busy;
   } else {
     chk.className = "status ok";
-    chk.textContent = `✓ Effect ID 0x${staged.id.toString(16).padStart(8, "0")} is free across all ${effects.length} entries in FLST_SEQ.ZT2.`;
+    chk.textContent = `✓ Effect ID 0x${staged.id.toString(16).padStart(8, "0")} is free across all ${effects.length} entries in ${scope}.`;
     btn.disabled = busy;
   }
 }
@@ -872,26 +909,28 @@ function stageZd2(bytes, fileName, sourceLabel = "") {
   }
 }
 
-async function refreshPedalState() {
-  if (!midiClient) return;
+async function readPedalEffects() {
+  if (busy) return;
   setBusy(true);
   connProgress.classList.remove("hidden");
   connProgressBar.style.width = "10%";
   try {
-    setConnMsg("Checking disk usage & downloading FLST_SEQ.ZT2...");
-    await midiClient.withSession(async () => {
-      const du = await midiClient.diskUsage();
+    const client = await ensureMidiClient();
+    setConnMsg("Reading disk usage & FLST_SEQ.ZT2...");
+    await client.withSession(async () => {
+      const du = await client.diskUsage();
       if (du) {
         diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
         diskPill.classList.remove("hidden");
       }
-      const exists = await midiClient.fileCheck("FLST_SEQ.ZT2");
+      const exists = await client.fileCheck("FLST_SEQ.ZT2");
       if (!exists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
-      flstRaw = await midiClient.fileDownload("FLST_SEQ.ZT2", (n) => {
+      flstRaw = await client.fileDownload("FLST_SEQ.ZT2", (n) => {
         connProgressBar.style.width = Math.min(95, Math.round((n / 8502) * 100)) + "%";
       });
     });
     flstParsed = parseFlstZt2(flstRaw);
+    cachedFlstParsed = flstParsed;
     cacheFlst(flstRaw);
     connProgressBar.style.width = "100%";
     setConnMsg(`Loaded FLST_SEQ.ZT2 (${flstRaw.length} B, ${allFlstEffects().length} effects).`, "ok");
@@ -904,15 +943,27 @@ async function refreshPedalState() {
   }
 }
 
+async function backupFlstFromPedal() {
+  if (busy) return;
+  if (flstRaw) {
+    downloadBlob(flstRaw, "FLST_SEQ.ZT2");
+    setConnMsg(`Saved FLST_SEQ.ZT2 (${flstRaw.length} B).`, "ok");
+    return;
+  }
+  await readPedalEffects();
+  if (flstRaw) downloadBlob(flstRaw, "FLST_SEQ.ZT2");
+}
+
 async function downloadEffectFromPedal(fileName) {
-  if (!midiClient || busy) return;
+  if (busy) return;
   setBusy(true);
   try {
+    const client = await ensureMidiClient();
     setConnMsg(`Downloading ${fileName}...`);
-    const data = await midiClient.withSession(async () => {
-      const ok = await midiClient.fileCheck(fileName);
+    const data = await client.withSession(async () => {
+      const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
-      return await midiClient.fileDownload(fileName);
+      return await client.fileDownload(fileName);
     });
     downloadBlob(data, fileName);
     setConnMsg(`Downloaded ${fileName} (${data.length} B).`, "ok");
@@ -924,14 +975,15 @@ async function downloadEffectFromPedal(fileName) {
 }
 
 async function handoffFromPedal(fileName, targetPage) {
-  if (!midiClient || busy) return;
+  if (busy) return;
   setBusy(true);
   try {
+    const client = await ensureMidiClient();
     setConnMsg(`Downloading ${fileName} for ${targetPage}...`);
-    const data = await midiClient.withSession(async () => {
-      const ok = await midiClient.fileCheck(fileName);
+    const data = await client.withSession(async () => {
+      const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash.`);
-      return await midiClient.fileDownload(fileName);
+      return await client.fileDownload(fileName);
     });
     sessionStorage.setItem("zoom_zd2_incoming_file_v1", JSON.stringify({
       fileName,
@@ -945,21 +997,23 @@ async function handoffFromPedal(fileName, targetPage) {
 }
 
 async function uninstallEffectFromPedal(fileName) {
-  if (!midiClient || busy || !flstParsed) return;
+  if (busy || !flstParsed) return;
   if (!confirm(`Uninstall ${fileName} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
   setBusy(true);
   try {
+    const client = await ensureMidiClient();
     setConnMsg(`Uninstalling ${fileName}...`);
     const updatedFlst = flstRemoveEffect(flstParsed, fileName);
     const updatedBytes = buildFlstZt2(updatedFlst);
-    const du = await midiClient.withSession(async () => {
-      const exists = await midiClient.fileCheck(fileName);
-      if (exists) await midiClient.fileDelete(fileName);
-      await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
-      return await midiClient.diskUsage();
+    const du = await client.withSession(async () => {
+      const exists = await client.fileCheck(fileName);
+      if (exists) await client.fileDelete(fileName);
+      await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+      return await client.diskUsage();
     });
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
+    cachedFlstParsed = flstParsed;
     cacheFlst(flstRaw);
     if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
     renderEffectsTable();
@@ -972,28 +1026,46 @@ async function uninstallEffectFromPedal(fileName) {
 }
 
 document.getElementById("installBtn").addEventListener("click", async () => {
-  if (!midiClient || !staged || !flstParsed || busy) return;
+  if (!staged || busy) return;
   const upSt = document.getElementById("uploadStatus");
   const upProg = document.getElementById("uploadProgress");
   const upBar = document.getElementById("uploadProgressBar");
   setBusy(true);
   upProg.classList.remove("hidden");
-  upBar.style.width = "0%";
+  upBar.style.width = "5%";
   upSt.className = "status";
-  upSt.textContent = `Uploading ${staged.fileName}...`;
+  upSt.textContent = "Checking live FLST_SEQ.ZT2 on pedal...";
   upSt.classList.remove("hidden");
 
   try {
-    const updatedFlst = flstAddEffect(flstParsed, staged.fileName, staged.version, staged.id);
-    const updatedBytes = buildFlstZt2(updatedFlst);
-    const du = await midiClient.withSession(async () => {
-      await midiClient.fileUpload(staged.fileName, staged.bytes, (sent, total) => {
-        upBar.style.width = Math.round((sent / total) * 70) + "%";
+    const client = await ensureMidiClient();
+    let updatedFlst, updatedBytes, du;
+    await client.withSession(async () => {
+      const liveExists = await client.fileCheck("FLST_SEQ.ZT2");
+      if (!liveExists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
+      const liveRaw = await client.fileDownload("FLST_SEQ.ZT2");
+      const liveParsed = parseFlstZt2(liveRaw);
+      flstRaw = liveRaw;
+      flstParsed = liveParsed;
+      cachedFlstParsed = liveParsed;
+      cacheFlst(liveRaw);
+
+      const collision = flstEntries(liveParsed).find(
+        e => e.id === staged.id && e.effect.toUpperCase() !== staged.fileName.toUpperCase()
+      );
+      if (collision) {
+        throw new Error(`Blocked: Effect ID 0x${staged.id.toString(16).padStart(8, "0")} collides with ${collision.effect} on your pedal.`);
+      }
+
+      upSt.textContent = `Uploading ${staged.fileName}...`;
+      upBar.style.width = "15%";
+      await client.fileUpload(staged.fileName, staged.bytes, (sent, total) => {
+        upBar.style.width = (15 + Math.round((sent / total) * 55)) + "%";
       });
 
       if (document.getElementById("verifyReadback").checked) {
         upSt.textContent = `Verifying ${staged.fileName} readback...`;
-        const rb = await midiClient.fileDownload(staged.fileName);
+        const rb = await client.fileDownload(staged.fileName);
         if (rb.length !== staged.bytes.length || crc32(rb) !== crc32(staged.bytes)) {
           throw new Error("Readback verification failed! File on flash does not match uploaded bytes.");
         }
@@ -1001,11 +1073,14 @@ document.getElementById("installBtn").addEventListener("click", async () => {
       }
 
       upSt.textContent = "Updating FLST_SEQ.ZT2...";
-      await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
-      return await midiClient.diskUsage();
+      updatedFlst = flstAddEffect(liveParsed, staged.fileName, staged.version, staged.id);
+      updatedBytes = buildFlstZt2(updatedFlst);
+      await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+      du = await client.diskUsage();
     });
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
+    cachedFlstParsed = flstParsed;
     cacheFlst(flstRaw);
     upBar.style.width = "100%";
 
@@ -1022,73 +1097,14 @@ document.getElementById("installBtn").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("connectBtn").addEventListener("click", async () => {
-  if (!navigator.requestMIDIAccess) {
-    setConnMsg("WebMIDI is not supported in this browser. Use Chrome, Edge, or Opera.", "err");
-    return;
-  }
-  try {
-    setConnMsg("Requesting WebMIDI SysEx permission...");
-    const access = await navigator.requestMIDIAccess({ sysex: true });
-    const inputs = Array.from(access.inputs.values());
-    const outputs = Array.from(access.outputs.values());
-
-    const msPlus = inputs.find(p => /ZOOM\s+MS\s+Plus/i.test(p.name));
-    const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
-    const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
-
-    if (!zIn || !zOut) {
-      if (msPlus) {
-        throw new Error(`Found ${msPlus.name}, which is an MS Plus pedal (needs .ZIC/.ZIR assets and is not supported by this loader yet).`);
-      }
-      throw new Error("No Zoom FOUR / n-series MIDI device found. Connect via USB data cable and power on the pedal.");
-    }
-
-    midiClient = new ZoomMidiClient(zIn, zOut);
-    connPill.textContent = `Ready: ${zIn.name}`;
-    connPill.className = "pill ok";
-    document.getElementById("connectBtn").classList.add("hidden");
-    document.getElementById("disconnectBtn").classList.remove("hidden");
-    document.getElementById("backupFlstBtn").classList.remove("hidden");
-    document.getElementById("refreshBtn").classList.remove("hidden");
-    await refreshPedalState();
-  } catch (e) {
-    if (midiClient) { await midiClient.close(); midiClient = null; }
-    connPill.textContent = "Disconnected";
-    connPill.className = "pill err";
-    setConnMsg(e.message, "err");
-  }
-});
-
-document.getElementById("disconnectBtn").addEventListener("click", async () => {
-  if (midiClient) {
-    await midiClient.close();
-    midiClient = null;
-  }
-  flstRaw = null;
-  flstParsed = null;
-  connPill.textContent = "Disconnected";
-  connPill.className = "pill";
-  diskPill.classList.add("hidden");
-  document.getElementById("connectBtn").classList.remove("hidden");
-  document.getElementById("disconnectBtn").classList.add("hidden");
-  document.getElementById("backupFlstBtn").classList.add("hidden");
-  document.getElementById("refreshBtn").classList.add("hidden");
-  document.getElementById("effectsCard").classList.add("hidden");
-  setConnMsg("Disconnected cleanly.");
-  updateStagedCheck();
-});
-
 window.addEventListener("pagehide", () => {
   if (midiClient && midiClient.pcMode) {
     try { midiClient.output.send(new Uint8Array([0xF0, 0x52, 0x00, 0x6E, 0x53, 0xF7])); } catch {}
   }
 });
 
-document.getElementById("backupFlstBtn").addEventListener("click", () => {
-  if (flstRaw) downloadBlob(flstRaw, "FLST_SEQ.ZT2");
-});
-document.getElementById("refreshBtn").addEventListener("click", refreshPedalState);
+document.getElementById("readPedalBtn").addEventListener("click", readPedalEffects);
+document.getElementById("backupFlstBtn").addEventListener("click", backupFlstFromPedal);
 document.getElementById("searchFx").addEventListener("input", renderEffectsTable);
 document.getElementById("groupFilter").addEventListener("change", renderEffectsTable);
 document.getElementById("clearStagedBtn").addEventListener("click", () => {
@@ -1120,6 +1136,11 @@ if (!navigator.requestMIDIAccess) {
   bw.textContent = "This browser does not support WebMIDI (Safari and Firefox don't enable it by default). Open this page in Chrome, Edge, or Opera over HTTPS or localhost to connect your pedal.";
   bw.classList.remove("hidden");
 }
+
+try {
+  const cachedFlst = sessionStorage.getItem("zoom_zd2_flst_cache_v1");
+  if (cachedFlst) cachedFlstParsed = parseFlstZt2(base64ToBytes(cachedFlst));
+} catch {}
 
 try {
   const pending = sessionStorage.getItem("zoom_zd2_pending_upload_v1");
