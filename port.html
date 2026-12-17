@@ -165,6 +165,22 @@
     padding-top: 0.75rem;
     border-top: 1px solid var(--border);
   }
+  .flst-drop {
+    margin-top: 0.65rem;
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .flst-drop:hover, .flst-drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+    color: var(--text);
+  }
+  .flst-drop strong { color: var(--accent); }
   label.field {
     display: block;
     font-size: 0.85rem;
@@ -323,12 +339,13 @@
         <label class="field" for="newId">Effect ID</label>
         <input id="newId" type="text" maxlength="10">
         <div id="idHint" class="hint">Checked and auto-renumbered on Install to Pedal. Only needed when saving a file for offline install.</div>
-        <div style="margin-top:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
-          <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
-            <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
-            Optional: check against FLST_SEQ.ZT2
-          </label>
+        <div id="flstDrop" class="flst-drop">
+          <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
+          Optional (offline save): drop a destination <code>FLST_SEQ.ZT2</code> here, or <strong>click to choose</strong>
+        </div>
+        <div style="margin-top:0.45rem;display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
           <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+          <button id="clearFlstBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear FLST</button>
           <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
         </div>
       </div>
@@ -603,6 +620,7 @@ function persistSavedIds(map) {
 
 let loaded = null;
 let flstIds = new Map();
+let flstSourceLabel = "";
 let savedIds = loadSavedIds();
 let userEditedId = false;
 
@@ -674,6 +692,7 @@ function refreshSuggestions() {
 function updateIdStatus() {
   const st = document.getElementById("flstStatus");
   const clearBtn = document.getElementById("clearHistoryBtn");
+  const clearFlstBtn = document.getElementById("clearFlstBtn");
   const sumVal = document.getElementById("idSummaryVal");
   const sumBadge = document.getElementById("idSummaryBadge");
   if (savedIds.size) {
@@ -682,6 +701,7 @@ function updateIdStatus() {
   } else {
     clearBtn.classList.add("hidden");
   }
+  clearFlstBtn.classList.toggle("hidden", flstIds.size === 0);
 
   const rawText = document.getElementById("newId").value.trim();
   sumVal.textContent = rawText || "—";
@@ -693,12 +713,13 @@ function updateIdStatus() {
     return;
   }
   const pairKey = currentPortKey();
+  const srcLabel = flstSourceLabel || "FLST_SEQ.ZT2";
 
   if (flstIds.has(idVal)) {
     st.style.color = "var(--err)";
-    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in FLST_SEQ.ZT2`;
+    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in ${srcLabel}`;
     sumBadge.style.color = "var(--err)";
-    sumBadge.textContent = "⚠ Collides in FLST";
+    sumBadge.textContent = `⚠ Collides in ${srcLabel}`;
   } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
     st.style.color = "var(--warn)";
     st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
@@ -706,9 +727,9 @@ function updateIdStatus() {
     sumBadge.textContent = "⚠ Used before";
   } else if (flstIds.size) {
     st.style.color = "var(--ok)";
-    st.textContent = `✓ Free (${flstIds.size} pedal IDs checked)`;
+    st.textContent = `✓ Free in ${srcLabel} (${flstIds.size} IDs checked)`;
     sumBadge.style.color = "var(--ok)";
-    sumBadge.textContent = "✓ Free in FLST";
+    sumBadge.textContent = `✓ Free in ${srcLabel}`;
   } else if (savedIds.size) {
     st.style.color = "var(--ok)";
     st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
@@ -746,13 +767,38 @@ document.getElementById("clearHistoryBtn").addEventListener("click", () => {
   refreshSuggestions();
 });
 
-document.getElementById("flstInput").addEventListener("change", e => {
-  const f = e.target.files[0];
+document.getElementById("clearFlstBtn").addEventListener("click", () => {
+  flstIds = new Map();
+  flstSourceLabel = "";
+  document.getElementById("flstInput").value = "";
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+function loadFlstFile(f) {
   if (!f) return;
   f.arrayBuffer().then(buf => {
     flstIds = parseFlstIds(new Uint8Array(buf));
+    flstSourceLabel = f.name || "FLST_SEQ.ZT2";
+    userEditedId = false;
     refreshSuggestions();
   });
+}
+
+const flstDrop = document.getElementById("flstDrop");
+const flstInput = document.getElementById("flstInput");
+flstDrop.addEventListener("click", () => flstInput.click());
+flstInput.addEventListener("change", e => loadFlstFile(e.target.files[0]));
+["dragenter", "dragover"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.remove("drag"); })
+);
+flstDrop.addEventListener("drop", e => {
+  const arr = Array.from(e.dataTransfer.files || []);
+  const f = arr.find(x => /\.zt2$/i.test(x.name)) || arr[0];
+  loadFlstFile(f);
 });
 
 function bytesToBase64(bytes) {
@@ -940,6 +986,7 @@ installPedalBtn.addEventListener("click", async () => {
     );
     const done = res.installed[0];
     flstIds = new Map(ZoomMidi.flstEntries(res.flstParsed).map(e => [e.id >>> 0, e.effect]));
+    flstSourceLabel = res.identity ? res.identity.label : "connected pedal";
     if (done.renumberedFrom !== null) {
       document.getElementById("newId").value = ZoomMidi.hexId(done.id);
     }
@@ -986,10 +1033,6 @@ drop.addEventListener("drop", e => {
   if (f) handleFile(f);
 });
 
-try {
-  const cachedFlst = sessionStorage.getItem("zoom_zd2_flst_cache_v1");
-  if (cachedFlst) flstIds = parseFlstIds(base64ToBytes(cachedFlst));
-} catch {}
 
 try {
   const incoming = sessionStorage.getItem("zoom_zd2_incoming_file_v1");
