@@ -208,6 +208,11 @@ def suggest_port_id(
 def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[str]:
     warns = []
     tgt = TARGETS[target_key]
+    if raw[0x5F] == 0x0B and 0x0B not in tgt["groups"]:
+        warns.append(
+            f"PEDAL-category effects require an expression pedal, which {tgt['label']} does not have; "
+            "remapping to another category disables expression-pedal control."
+        )
     if tgt["single_screen"]:
         n_params = parse_prme_param_count(raw)
         upper = os.path.basename(filename).upper()

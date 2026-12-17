@@ -502,14 +502,15 @@ function describeZd2Compatibility(raw) {
   const guitar = Boolean(raw[0x10] & 0x01);
   const acoustic = Boolean(raw[0x12] & 0x01);
   const bass = Boolean(raw[0x14] & 0x01);
+  const isPedalGroup = raw[0x5F] === 0x0B;
   const labels = [];
 
   if (b0 & 0x02) {
     let any = false;
-    if (guitar) { labels.push("G1/G1X FOUR"); any = true; }
-    if (acoustic) { labels.push("A1/A1X FOUR"); any = true; }
-    if (bass) { labels.push("B1/B1X FOUR"); any = true; }
-    if (!any) labels.push("FOUR-series");
+    if (guitar) { labels.push(isPedalGroup ? "G1X FOUR" : "G1/G1X FOUR"); any = true; }
+    if (acoustic) { labels.push(isPedalGroup ? "A1X FOUR" : "A1/A1X FOUR"); any = true; }
+    if (bass) { labels.push(isPedalGroup ? "B1X FOUR" : "B1/B1X FOUR"); any = true; }
+    if (!any) labels.push(isPedalGroup ? "FOUR X-series" : "FOUR-series");
   }
   if (b0 & 0x01) {
     let any = false;
@@ -553,6 +554,9 @@ function compatibilityWarnings(raw, fileName, targetKey, compat) {
   const tgt = TARGETS[targetKey];
   if (compat && compat.incompatibleGen) {
     warns.push(`Built for ${compat.newer.join(" / ")}, which uses a newer DSP generation incompatible with FOUR/n-series pedals — cross-loading will not run on ${tgt.label}.`);
+  }
+  if (!(compat && compat.incompatibleGen) && raw[0x5F] === 0x0B && !tgt.groups.includes(0x0B)) {
+    warns.push(`PEDAL-category effects require an expression pedal, which ${tgt.label} does not have; remapping to another category disables expression-pedal control.`);
   }
   if (tgt.singleScreen && !(compat && compat.incompatibleGen)) {
     const nParams = parsePrmeParamCount(raw);
