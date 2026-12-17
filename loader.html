@@ -557,11 +557,28 @@ class ZoomMidiClient {
         this.queue.push(body);
       }
     };
-    this.input.addEventListener("midimessage", this._onMessage);
   }
 
-  close() {
+  async withSession(fn) {
+    await this.input.open();
+    await this.output.open();
+    this.input.addEventListener("midimessage", this._onMessage);
+    try {
+      await this.pcModeOn();
+      return await fn();
+    } finally {
+      await this.pcModeOff();
+      this.input.removeEventListener("midimessage", this._onMessage);
+      try { await this.input.close(); } catch {}
+      try { await this.output.close(); } catch {}
+    }
+  }
+
+  async close() {
+    await this.pcModeOff();
     this.input.removeEventListener("midimessage", this._onMessage);
+    try { await this.input.close(); } catch {}
+    try { await this.output.close(); } catch {}
   }
 
   sendAndRecv(body, timeoutMs = 5000) {
@@ -862,15 +879,17 @@ async function refreshPedalState() {
   connProgressBar.style.width = "10%";
   try {
     setConnMsg("Checking disk usage & downloading FLST_SEQ.ZT2...");
-    const du = await midiClient.diskUsage();
-    if (du) {
-      diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
-      diskPill.classList.remove("hidden");
-    }
-    const exists = await midiClient.fileCheck("FLST_SEQ.ZT2");
-    if (!exists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
-    flstRaw = await midiClient.fileDownload("FLST_SEQ.ZT2", (n) => {
-      connProgressBar.style.width = Math.min(95, Math.round((n / 8502) * 100)) + "%";
+    await midiClient.withSession(async () => {
+      const du = await midiClient.diskUsage();
+      if (du) {
+        diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
+        diskPill.classList.remove("hidden");
+      }
+      const exists = await midiClient.fileCheck("FLST_SEQ.ZT2");
+      if (!exists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
+      flstRaw = await midiClient.fileDownload("FLST_SEQ.ZT2", (n) => {
+        connProgressBar.style.width = Math.min(95, Math.round((n / 8502) * 100)) + "%";
+      });
     });
     flstParsed = parseFlstZt2(flstRaw);
     cacheFlst(flstRaw);
@@ -890,9 +909,11 @@ async function downloadEffectFromPedal(fileName) {
   setBusy(true);
   try {
     setConnMsg(`Downloading ${fileName}...`);
-    const ok = await midiClient.fileCheck(fileName);
-    if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
-    const data = await midiClient.fileDownload(fileName);
+    const data = await midiClient.withSession(async () => {
+      const ok = await midiClient.fileCheck(fileName);
+      if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
+      return await midiClient.fileDownload(fileName);
+    });
     downloadBlob(data, fileName);
     setConnMsg(`Downloaded ${fileName} (${data.length} B).`, "ok");
   } catch (e) {
@@ -907,15 +928,15 @@ async function handoffFromPedal(fileName, targetPage) {
   setBusy(true);
   try {
     setConnMsg(`Downloading ${fileName} for ${targetPage}...`);
-    const ok = await midiClient.fileCheck(fileName);
-    if (!ok) throw new Error(`${fileName} not found on pedal flash.`);
-    const data = await midiClient.fileDownload(fileName);
+    const data = await midiClient.withSession(async () => {
+      const ok = await midiClient.fileCheck(fileName);
+      if (!ok) throw new Error(`${fileName} not found on pedal flash.`);
+      return await midiClient.fileDownload(fileName);
+    });
     sessionStorage.setItem("zoom_zd2_incoming_file_v1", JSON.stringify({
       fileName,
       bytesBase64: bytesToBase64(data),
     }));
-    await midiClient.pcModeOff();
-    midiClient.close();
     window.location.href = targetPage;
   } catch (e) {
     setConnMsg(e.message, "err");
@@ -931,13 +952,15 @@ async function uninstallEffectFromPedal(fileName) {
     setConnMsg(`Uninstalling ${fileName}...`);
     const updatedFlst = flstRemoveEffect(flstParsed, fileName);
     const updatedBytes = buildFlstZt2(updatedFlst);
-    const exists = await midiClient.fileCheck(fileName);
-    if (exists) await midiClient.fileDelete(fileName);
-    await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+    const du = await midiClient.withSession(async () => {
+      const exists = await midiClient.fileCheck(fileName);
+      if (exists) await midiClient.fileDelete(fileName);
+      await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+      return await midiClient.diskUsage();
+    });
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
     cacheFlst(flstRaw);
-    const du = await midiClient.diskUsage();
     if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
     renderEffectsTable();
     setConnMsg(`Uninstalled ${fileName} and updated FLST_SEQ.ZT2. Power-cycle your pedal to apply.`, "ok");
@@ -961,29 +984,31 @@ document.getElementById("installBtn").addEventListener("click", async () => {
   upSt.classList.remove("hidden");
 
   try {
-    await midiClient.fileUpload(staged.fileName, staged.bytes, (sent, total) => {
-      upBar.style.width = Math.round((sent / total) * 70) + "%";
-    });
-
-    if (document.getElementById("verifyReadback").checked) {
-      upSt.textContent = `Verifying ${staged.fileName} readback...`;
-      const rb = await midiClient.fileDownload(staged.fileName);
-      if (rb.length !== staged.bytes.length || crc32(rb) !== crc32(staged.bytes)) {
-        throw new Error("Readback verification failed! File on flash does not match uploaded bytes.");
-      }
-      upBar.style.width = "85%";
-    }
-
-    upSt.textContent = "Updating FLST_SEQ.ZT2...";
     const updatedFlst = flstAddEffect(flstParsed, staged.fileName, staged.version, staged.id);
     const updatedBytes = buildFlstZt2(updatedFlst);
-    await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+    const du = await midiClient.withSession(async () => {
+      await midiClient.fileUpload(staged.fileName, staged.bytes, (sent, total) => {
+        upBar.style.width = Math.round((sent / total) * 70) + "%";
+      });
+
+      if (document.getElementById("verifyReadback").checked) {
+        upSt.textContent = `Verifying ${staged.fileName} readback...`;
+        const rb = await midiClient.fileDownload(staged.fileName);
+        if (rb.length !== staged.bytes.length || crc32(rb) !== crc32(staged.bytes)) {
+          throw new Error("Readback verification failed! File on flash does not match uploaded bytes.");
+        }
+        upBar.style.width = "85%";
+      }
+
+      upSt.textContent = "Updating FLST_SEQ.ZT2...";
+      await midiClient.fileUpload("FLST_SEQ.ZT2", updatedBytes);
+      return await midiClient.diskUsage();
+    });
     flstRaw = updatedBytes;
     flstParsed = updatedFlst;
     cacheFlst(flstRaw);
     upBar.style.width = "100%";
 
-    const du = await midiClient.diskUsage();
     if (du) diskPill.textContent = `Flash: ${du.usedPct.toFixed(1)}% used (${(du.avail / 1024).toFixed(0)} KB free)`;
     renderEffectsTable();
     upSt.className = "status ok";
@@ -1020,8 +1045,7 @@ document.getElementById("connectBtn").addEventListener("click", async () => {
     }
 
     midiClient = new ZoomMidiClient(zIn, zOut);
-    await midiClient.pcModeOn();
-    connPill.textContent = `Connected: ${zIn.name}`;
+    connPill.textContent = `Ready: ${zIn.name}`;
     connPill.className = "pill ok";
     document.getElementById("connectBtn").classList.add("hidden");
     document.getElementById("disconnectBtn").classList.remove("hidden");
@@ -1029,7 +1053,7 @@ document.getElementById("connectBtn").addEventListener("click", async () => {
     document.getElementById("refreshBtn").classList.remove("hidden");
     await refreshPedalState();
   } catch (e) {
-    if (midiClient) { midiClient.close(); midiClient = null; }
+    if (midiClient) { await midiClient.close(); midiClient = null; }
     connPill.textContent = "Disconnected";
     connPill.className = "pill err";
     setConnMsg(e.message, "err");
@@ -1038,8 +1062,7 @@ document.getElementById("connectBtn").addEventListener("click", async () => {
 
 document.getElementById("disconnectBtn").addEventListener("click", async () => {
   if (midiClient) {
-    await midiClient.pcModeOff();
-    midiClient.close();
+    await midiClient.close();
     midiClient = null;
   }
   flstRaw = null;
@@ -1052,8 +1075,14 @@ document.getElementById("disconnectBtn").addEventListener("click", async () => {
   document.getElementById("backupFlstBtn").classList.add("hidden");
   document.getElementById("refreshBtn").classList.add("hidden");
   document.getElementById("effectsCard").classList.add("hidden");
-  setConnMsg("Disconnected cleanly (PC mode off).");
+  setConnMsg("Disconnected cleanly.");
   updateStagedCheck();
+});
+
+window.addEventListener("pagehide", () => {
+  if (midiClient && midiClient.pcMode) {
+    try { midiClient.output.send(new Uint8Array([0xF0, 0x52, 0x00, 0x6E, 0x53, 0xF7])); } catch {}
+  }
 });
 
 document.getElementById("backupFlstBtn").addEventListener("click", () => {
