@@ -1,0 +1,41 @@
+# AGENTS.md
+
+Technical context and invariants for AI coding assistants working on `zoom-zd2-tools`.
+
+## Repository Overview
+
+- `index.html` — Self-contained, zero-dependency browser patcher (served via GitHub Pages). Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
+- `pedalize_zd2.py` — Standalone stdlib-only Python 3 CLI (supports `--list`, flags, and TTY interactive prompts).
+- **Parity invariant:** `index.html` and `pedalize_zd2.py` must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs.
+
+## Hardware-Verified Zoom G1X FOUR `.ZD2` Rules
+
+All rules below were verified on a physical Zoom G1X FOUR (2026-12):
+
+- **`PEDAL` category (`0x0b`) is required:** Setting bit `0x40` on a parameter in another group (tested in `0x02` `FILTER`) does not route the expression pedal. Patched effects must set header `0x5F = 0x0b`, group label `0x6F..0x79 = "PEDAL\0..."`, and `INFO+12..24 = "PDLPEDAL\0\0\0\0"`.
+- **One `PEDAL` effect per patch:** Firmware enforces a hard limit of one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.
+- **One expression parameter per effect:** In the 56-byte TI C6000 ELF parameter table, firmware binds only the **first** parameter with bit `0x40` set at offset `+0x30`. Both slot 1 (e.g. `FREQ`, `0x00 -> 0x40`) and slot 4 (e.g. `VOL`/`BAL`, `0x16 -> 0x56`) sweep smoothly in audio (the LCD knob does not animate during pedal movement).
+- **Lowering `max` (`+0x0C`):** Lowering `+0x0C` (`max`) and clamping `+0x10` (`default`) and `+0x14` safely caps both the knob ceiling and toe-down expression sweep (verified on `LOWPASSF.ZD2` `BAL` capped at `30`). **Never raise `max` above `native_max`** — DSP lookup and display-string tables are fixed-size.
+- **No curve/min/invert metadata fields:** All stock G1X FOUR `0x0b` effects use flags `0x50` with `+0x20/+0x28/+0x2C/+0x34 = 0`; `PDL_VOL`'s Min/Max/Curve are implemented in C6000 DSP code.
+- **Header target flags (`0x0C..0x1F`):** G1X FOUR visibility uses `07000000 01000100 00000000 80000000 00000000` (notably `0x10 = 0x01`, `0x18 = 0x80`). Keep optional (`--keep-flags` / unchecked in UI) for other pedals (B1X FOUR, A1X FOUR, G3Xn, G5n).
+- **Checksum (`0x08`):** Inverted CRC32 over `raw[12:-16]`: `crc32(out[12:-16]) ^ 0xFFFFFFFF`.
+
+## Effect IDs & Collision Avoidance
+
+- **Collision symptom & recovery:** Duplicate Effect IDs in `FLST_SEQ.ZT2` break the pedal's effect index (categories show only *"Missing effect / Not found"* and *"Bypass"*). Uninstalling the duplicate `.ZD2` and power-cycling restores all effects.
+- **Auto-ID algorithm:** `suggest_effect_id` / `suggestEffectId` hashes `f"{orig_id:08x}:{norm_name(param)}"` with CRC32 into `0x<group>001000`–`0x<group>007fff` (28,672 slots; byte 2 = `0x00` for G1X FOUR visibility; below `0x8000`), linearly probing past any IDs in optional `FLST_SEQ.ZT2` or browser `localStorage` (`zoom_zd2_used_ids_v1`).
+- **Why hashing instead of bit-packing:** Across 1,300 stock `.ZD2` files from 8 Zoom devices (`A1FOUR`, `A1XFOUR`, `B3n`, `G1FOUR`, `G1XFOUR`, `G3Xn`, `G3n`, `G5n`), zero stock `0x0b` IDs fall in `0x0b001000`–`0x0b007fff`. However, 69 stock effects share `(group, lo16)` across different byte-2 planes (`0x00`, `0x40`, `0x80`, `0xa0`, `0xff`) and `lo16` reaches `0xfff0`, so bit-packing `(group, lo16, param)` into 15 bits collides.
+- **Hardware status of auto-ID range:** End-to-end browser download (`index.html`) -> `PDL_LOWP.ZD2` with an auto-generated `0x0b00xxxx` ID has been verified on a physical G1X FOUR.
+- **Shared `localStorage` key:** Future browser tools on the same GitHub Pages origin (e.g. cross-device `.ZD2` porting) can reuse `zoom_zd2_used_ids_v1` and `suggestEffectId(..., group)` so tools automatically avoid each other's IDs.
+
+## Known `.ZD2` Corpus Edge Cases (Do Not Regress)
+
+1. **Trailing commas in stock `PRME` JSON** (e.g. `AG_PUSL`, `DRYPLATE`, `FISH_EQ`): strip `,\s*([}\]])` before JSON parsing.
+2. **`PRME` vs. ELF parameter order/casing mismatches** (e.g. `DUOPHA1U`, `DUALDIGD`, `KICKFLNG`): normalize names (`strip whitespace + lowercase`) and map `PRME`/`PRMJ` indices separately from ELF table slot indices.
+3. **Re-patching existing `PEDAL`/`WAH` files (`true` -> `false`):** Replacing 4-byte `true` with 5-byte `false` grows `PRME`/`PRMJ`; always resize the chunk and update its 4-byte little-endian length header.
+
+## Testing & Repo Hygiene
+
+- Verify `index.html` JS syntax and 0-byte parity against `pedalize_zd2.py` using Node or macOS JavaScriptCore (`/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`).
+- Never commit copyrighted Zoom binaries (`.ZD2`, `.ZT2`), backups, or `__pycache__/`.
+- Public domain (The Unlicense). Code from this repo is not intended for submission to `mungewell/zoom-zt2` (respect its `ai.md`).
