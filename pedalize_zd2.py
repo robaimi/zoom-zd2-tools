@@ -197,6 +197,33 @@ def pedalize_zd2(
     return bytes(out)
 
 
+def parse_flst_ids(data: bytes) -> dict[int, str]:
+    ids: dict[int, str] = {}
+    for off in range(0, len(data) - 25, 26):
+        rec = data[off : off + 26]
+        if not any(rec) or rec[:4] in (b">>>\x00", b"<<<\x00"):
+            continue
+        name = rec[:12].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        eid = struct.unpack_from("<I", rec, 19)[0]
+        if name and eid:
+            ids[eid] = name
+    return ids
+
+
+def suggest_effect_id(orig_id: int, param_name: str, used_ids: set[int] | None = None) -> int:
+    # Deterministic custom range 0x0b001000..0x0b007fff (28,672 slots; clear of all stock 0x0b000010..0x0b000100)
+    seed = f"{orig_id:08x}:{_norm_name(param_name)}".encode("utf-8")
+    slot = (zlib.crc32(seed) & 0xFFFFFFFF) % 0x7000
+    cand = 0x0B001000 + slot
+    if used_ids:
+        for _ in range(0x7000):
+            if cand not in used_ids:
+                return cand
+            slot = (slot + 1) % 0x7000
+            cand = 0x0B001000 + slot
+    return cand
+
+
 def print_param_table(input_path: str, raw: bytes, param_names: list[str], table_off: int) -> list[tuple[str, int, int, int]]:
     fx_id = struct.unpack_from("<I", raw, 0x60)[0]
     fx_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
@@ -219,7 +246,8 @@ def main() -> None:
     parser.add_argument("-l", "--list", action="store_true", help="List available parameters and exit")
     parser.add_argument("-p", "--param", help="Parameter name to bind to the expression pedal (omit for interactive mode)")
     parser.add_argument("-n", "--name", help="New display name (max 10 ASCII chars, e.g. 'PDL RComp')")
-    parser.add_argument("--id", help="New unique 32-bit hex ID in group 0x0b (e.g. 0x0b0001f0)")
+    parser.add_argument("--id", help="New unique 32-bit hex ID in group 0x0b (default: auto-picked from 0x0b001000-0x0b007fff)")
+    parser.add_argument("--flst", help="Optional FLST_SEQ.ZT2 file to check against for Effect ID collisions")
     parser.add_argument("--max", type=int, dest="max_val", help="Optional lower maximum (caps both toe-down sweep and knob ceiling)")
     parser.add_argument("-o", "--output", help="Output .ZD2 filename (<= 8.3 recommended, e.g. PDL_RCMP.ZD2)")
     parser.add_argument("--keep-flags", action="store_true", help="Do not overwrite header bytes 0x0C..0x1F")
@@ -227,6 +255,11 @@ def main() -> None:
 
     with open(args.input, "rb") as f:
         raw = f.read()
+
+    flst_ids: dict[int, str] = {}
+    if args.flst:
+        with open(args.flst, "rb") as f:
+            flst_ids = parse_flst_ids(f.read())
 
     param_names = parse_prme_names(raw)
     table_off, elf_names = find_elf_param_table(raw, param_names)
@@ -238,7 +271,6 @@ def main() -> None:
     orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
     orig_id = struct.unpack_from("<I", raw, 0x60)[0]
     sug_name = f"PDL {orig_name}"[:10].strip()
-    sug_id = 0x0B000100 | (orig_id & 0xFF)
     stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
     sug_out = f"PDL_{stem}"[:8].upper() + ".ZD2"
 
@@ -263,13 +295,14 @@ def main() -> None:
                 if choice.isdigit() and 1 <= int(choice) <= len(rows):
                     picked_idx = int(choice) - 1
                     break
-                match = next((i for i, (n, *_) in enumerate(rows) if n.lower() == choice.lower()), None)
+                match = next((i for i, (n, *_) in enumerate(rows) if _norm_name(n) == _norm_name(choice)), None)
                 if match is not None:
                     picked_idx = match
                     break
                 print(f"  Invalid choice '{choice}'. Enter 1-{len(rows)} or a parameter name.")
 
             param_name, native_max, _, _ = rows[picked_idx]
+            sug_id = suggest_effect_id(orig_id, param_name, set(flst_ids))
 
             if max_val is None:
                 while True:
@@ -287,19 +320,24 @@ def main() -> None:
                 display_name = (d_in or sug_name)[:10]
 
             if new_id is None:
+                flst_note = f", checked vs {len(flst_ids)} IDs" if flst_ids else ", safe custom range"
                 while True:
-                    i_in = input(f"Effect ID (unique in FLST_SEQ.ZT2, 0x0b00XXXX) [0x{sug_id:08x}]: ").strip()
+                    i_in = input(f"Effect ID (auto-generated{flst_note}) [0x{sug_id:08x}]: ").strip()
                     if not i_in:
                         new_id = sug_id
                         break
                     try:
                         cand = int(i_in, 16)
-                        if (cand >> 24) == PEDAL_GROUP and ((cand >> 16) & 0xFF) == 0:
-                            new_id = cand
-                            break
-                        print("  ID must be in group 0x0b with byte 2 = 0x00 (e.g. 0x0b0001f0).")
+                        if (cand >> 24) != PEDAL_GROUP or ((cand >> 16) & 0xFF) != 0:
+                            print("  ID must be in group 0x0b with byte 2 = 0x00 (e.g. 0x0b001000).")
+                            continue
+                        if cand in flst_ids:
+                            print(f"  ID 0x{cand:08x} collides with {flst_ids[cand]} in {args.flst}. Pick another or press Enter.")
+                            continue
+                        new_id = cand
+                        break
                     except ValueError:
-                        print("  Enter a hex ID like 0x0b0001f0 (or press Enter).")
+                        print("  Enter a hex ID like 0x0b001000 (or press Enter).")
 
             if not output_path:
                 o_in = input(f"Output filename [{sug_out}]: ").strip()
@@ -308,7 +346,10 @@ def main() -> None:
             sys.exit("\nCancelled.")
     else:
         display_name = display_name or sug_name
-        new_id = new_id if new_id is not None else sug_id
+        if new_id is None:
+            new_id = suggest_effect_id(orig_id, param_name, set(flst_ids))
+        elif new_id in flst_ids:
+            sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst} (omit --id to auto-pick a free ID)")
         output_path = output_path or sug_out
 
     patched = pedalize_zd2(

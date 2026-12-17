@@ -191,9 +191,16 @@
         <div class="hint">Shown on the pedal LCD under the PEDAL category.</div>
       </div>
       <div>
-        <label class="field" for="newId">New Effect ID (group 0x0b, byte 2 = 0x00)</label>
+        <label class="field" for="newId">Effect ID (auto-generated)</label>
         <input id="newId" type="text" maxlength="10">
-        <div class="hint">Must be unique in <code>FLST_SEQ.ZT2</code>; duplicate IDs break the effect list.</div>
+        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>) clear of all stock effects. Leave as-is unless installing two copies of the same effect + parameter.</div>
+        <div style="margin-top:0.4rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
+            <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
+            Optional: check against FLST_SEQ.ZT2
+          </label>
+          <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+        </div>
       </div>
     </div>
 
@@ -220,7 +227,7 @@
   </div>
 
   <div class="card note">
-    <strong>Pedal behavior &amp; limits:</strong> Patched effects are placed in the <strong>PEDAL</strong> category (<code>0x0b</code>), which the G1X FOUR firmware requires for expression-pedal routing. Firmware limits you to <strong>one PEDAL-category effect per patch</strong> and <strong>one expression-controlled parameter per effect</strong> (audio sweeps smoothly, though the LCD knob won't animate). Choose an Effect ID that does not collide with an existing effect in <code>FLST_SEQ.ZT2</code>.<br><br>
+    <strong>Pedal behavior &amp; limits:</strong> Patched effects are placed in the <strong>PEDAL</strong> category (<code>0x0b</code>), which the G1X FOUR firmware requires for expression-pedal routing. Firmware limits you to <strong>one PEDAL-category effect per patch</strong> and <strong>one expression-controlled parameter per effect</strong> (audio sweeps smoothly, though the LCD knob won't animate). If an Effect ID ever collides with an existing effect in <code>FLST_SEQ.ZT2</code>, categories on the pedal will show only <em>"Missing effect / Not found"</em> and <em>"Bypass"</em>—simply uninstall that <code>.ZD2</code> and power-cycle the pedal to restore everything.<br><br>
     <strong>Hardware test status:</strong> Verified on a real Zoom G1X FOUR with <code>RACKCOMP.ZD2</code> (<code>VOL</code>, slot 4) and <code>LOWPASSF.ZD2</code> (<code>FREQ</code> in slot 1 and <code>BAL</code> in slot 4). Other X-series pedals haven't been hardware-tested yet—always keep a backup of your pedal before installing.<br><br>
     <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> for binary inspection and code, human hardware-tested. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a> and <a href="https://github.com/Comet-Flower-Labs/comet-flower-updater/blob/master/FORMAT.md" target="_blank" rel="noopener">Comet Flower Labs' FORMAT.md</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
@@ -378,7 +385,72 @@ function patchPrmJson(bytes, tag, targetIdx) {
   return resized;
 }
 
+function parseFlstIds(bytes) {
+  const ids = new Map();
+  for (let off = 0; off + 26 <= bytes.length; off += 26) {
+    let any = false;
+    for (let k = 0; k < 26; k++) { if (bytes[off + k] !== 0) { any = true; break; } }
+    if (!any) continue;
+    const tag = readCString(bytes, off, 4);
+    if (tag === ">>>" || tag === "<<<") continue;
+    const name = readCString(bytes, off, 12);
+    const eid = readU32(bytes, off + 19);
+    if (name && eid) ids.set(eid, name);
+  }
+  return ids;
+}
+
+function suggestEffectId(origId, paramName, usedIds) {
+  const seed = enc.encode(`${origId.toString(16).padStart(8, "0")}:${normName(paramName)}`);
+  let slot = (crc32(seed, 0, seed.length) >>> 0) % 0x7000;
+  let cand = (0x0B001000 + slot) >>> 0;
+  if (usedIds && usedIds.size) {
+    for (let k = 0; k < 0x7000; k++) {
+      if (!usedIds.has(cand)) return cand;
+      slot = (slot + 1) % 0x7000;
+      cand = (0x0B001000 + slot) >>> 0;
+    }
+  }
+  return cand;
+}
+
 let loaded = null;
+let flstIds = new Map();
+let userEditedId = false;
+
+function updateFlstCheckStatus() {
+  const st = document.getElementById("flstStatus");
+  if (!flstIds.size) { st.textContent = ""; return; }
+  const idVal = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
+  if (Number.isNaN(idVal)) { st.textContent = ""; return; }
+  if (flstIds.has(idVal)) {
+    st.style.color = "var(--err)";
+    st.textContent = `⚠ Collides with ${flstIds.get(idVal)}`;
+  } else {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Free (${flstIds.size} IDs checked)`;
+  }
+}
+
+document.getElementById("newId").addEventListener("input", () => {
+  userEditedId = true;
+  updateFlstCheckStatus();
+});
+
+document.getElementById("flstInput").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  f.arrayBuffer().then(buf => {
+    flstIds = parseFlstIds(new Uint8Array(buf));
+    if (loaded && !userEditedId) {
+      const picked = document.querySelector('input[name="targetParam"]:checked');
+      const idx = picked ? parseInt(picked.value, 10) : 0;
+      const sug = suggestEffectId(loaded.origId, loaded.elfNames[idx], flstIds);
+      document.getElementById("newId").value = "0x" + sug.toString(16).padStart(8, "0");
+    }
+    updateFlstCheckStatus();
+  });
+});
 
 function handleFile(file) {
   const errEl = document.getElementById("loadError");
@@ -400,6 +472,7 @@ function handleFile(file) {
       const { elfStart, tableOff, elfNames } = findElfParamTable(raw, paramNames);
 
       loaded = { raw, fileName: file.name, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff };
+      userEditedId = false;
 
       document.getElementById("meta").innerHTML =
         `<span>File: <b>${file.name}</b></span>` +
@@ -415,13 +488,18 @@ function handleFile(file) {
 
       const maxInput = document.getElementById("maxVal");
       const maxHint = document.getElementById("maxHint");
-      function syncMaxForParam(idx) {
+      function syncForParam(idx) {
         const recOff = tableOff + idx * 56;
         const nativeMax = readU32(raw, recOff + 12);
         maxInput.min = "1";
         maxInput.max = String(nativeMax);
         maxInput.value = String(nativeMax);
         maxHint.textContent = `Native max for ${elfNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
+        if (!userEditedId) {
+          const sugId = suggestEffectId(origId, elfNames[idx], flstIds);
+          document.getElementById("newId").value = "0x" + sugId.toString(16).padStart(8, "0");
+          updateFlstCheckStatus();
+        }
       }
 
       elfNames.forEach((name, i) => {
@@ -436,18 +514,16 @@ function handleFile(file) {
           `<span class="param-name">${name}</span>` +
           `<span class="param-info">slot ${i + 1} · 0–${maxVal} · def ${defVal} · flags 0x${flags.toString(16).padStart(2, "0")}</span>` +
           ((flags & 0x40) ? `<span class="badge">PEDAL</span>` : "");
-        row.querySelector("input").addEventListener("change", () => syncMaxForParam(i));
+        row.querySelector("input").addEventListener("change", () => syncForParam(i));
         listEl.appendChild(row);
       });
-      syncMaxForParam(defaultPick);
+      syncForParam(defaultPick);
 
       const sugName = `PDL ${origName}`.slice(0, 10).trim();
-      const sugId = (0x0B000100 | (origId & 0xFF)) >>> 0;
       const baseStem = file.name.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
       const sugFile = (`PDL_${baseStem}`).slice(0, 8).toUpperCase() + ".ZD2";
 
       document.getElementById("displayName").value = sugName;
-      document.getElementById("newId").value = "0x" + sugId.toString(16).padStart(8, "0");
       document.getElementById("outFile").value = sugFile;
 
       edEl.classList.remove("hidden");
