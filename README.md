@@ -9,13 +9,18 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
 
 ## Tools Included
 
-1. **Browser Patcher (`index.html`)** — Drag in a `.ZD2` file, pick the parameter to bind to the expression pedal, edit the display name/ID if desired, and download the patched `.ZD2`. Runs 100% locally in JavaScript.
-2. **Python CLI (`pedalize_zd2.py`)** — Standalone, stdlib-only (zero dependencies). Run with just a `.ZD2` file for interactive prompts (shows parameters and ranges), or pass flags for non-interactive use:
+1. **Expression-Pedal Browser Patcher (`index.html`)** — Drag in a `.ZD2` file, pick the parameter to bind to the expression pedal, edit the display name/ID if desired, and download the patched `.ZD2`. Runs 100% locally in JavaScript.
+2. **Expression-Pedal Python CLI (`pedalize_zd2.py`)** — Standalone, stdlib-only (zero dependencies). Run with just a `.ZD2` file for interactive prompts (shows parameters and ranges), or pass flags for non-interactive use:
    ```sh
    python3 pedalize_zd2.py RACKCOMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 --list
    python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
+   ```
+3. **Cross-Loader Browser Tool (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR) by OR-ing the target pedal's header flags (`0x0C..0x1F`), remapping unsupported categories (such as A1X `AG MODEL` `0x14` → `FILTER`), avoiding Effect ID collisions, and recomputing the CRC32. Shares `localStorage` ID history with `index.html`.
+   ```sh
+   python3 port_zd2.py AG_PUSL.ZD2
+   python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
    ```
 
 ## Installing the Patched `.ZD2`

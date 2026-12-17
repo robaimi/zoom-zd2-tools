@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-Load Zoom .ZD2 Effects Between Pedals</title>
+<meta name="description" content="Port Zoom .ZD2 effects (such as A1X FOUR, B3n, G3Xn, or G5n effects) to run on G1X FOUR and other compatible Zoom pedals. Runs locally in your browser.">
+<style>
+  :root {
+    --bg: #111317;
+    --card: #1a1d24;
+    --border: #2c313c;
+    --text: #e8ecf2;
+    --muted: #9aa3b2;
+    --accent: #4f9cf9;
+    --accent-hover: #6cb0ff;
+    --ok: #38c172;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 1.5rem 1rem 4rem;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .nav {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .nav a {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.4rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-decoration: none;
+    background: var(--card);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .nav a:hover { border-color: var(--accent); color: var(--text); }
+  .nav a.active {
+    background: rgba(79, 156, 249, 0.14);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  h1 { margin: 0 0 0.25rem; font-size: 1.55rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 1.75rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop:hover, .drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+  }
+  .drop strong { color: var(--accent); }
+  .drop input { display: none; }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+  .meta b { color: var(--text); }
+  .warn-box {
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fcd34d;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.84rem;
+    margin-bottom: 1rem;
+  }
+  label.field {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  input[type="text"], select {
+    width: 100%;
+    background: #12151b;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+    font-family: var(--mono);
+  }
+  input[type="text"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.3rem;
+    line-height: 1.4;
+  }
+  button.primary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #0b0e14;
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  .status {
+    margin-top: 0.75rem;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .note {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .note strong { color: var(--text); }
+  .note a { color: var(--accent); text-decoration: none; }
+  .note a:hover { text-decoration: underline; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <a href="index.html">Pedalize Effect</a>
+    <a href="port.html" class="active">Cross-Load Effect</a>
+  </nav>
+
+  <h1>Cross-Load Zoom .ZD2 Effects Between Pedals</h1>
+  <p class="sub">Adapt a <code>.ZD2</code> effect from one Zoom pedal (like A1X FOUR, B3n, G3Xn, or G5n) to run on another (like G1X FOUR) by updating target header flags, remapping unsupported categories, and avoiding Effect ID collisions. Runs locally in your browser; nothing is uploaded.</p>
+
+  <div class="card">
+    <div id="drop" class="drop">
+      <input id="fileInput" type="file" accept=".zd2,.ZD2">
+      <div>Drop a <strong>.ZD2</strong> file here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:0.3rem;">Bring your own effect file (e.g. an A1X FOUR <code>AG MODEL</code> or B3n effect) dumped from hardware you own.</div>
+    </div>
+    <div id="loadError" class="status err hidden"></div>
+  </div>
+
+  <div id="editor" class="card hidden">
+    <div id="meta" class="meta"></div>
+    <div id="warnBox" class="warn-box hidden"></div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="targetPedal">Target Pedal</label>
+        <select id="targetPedal"></select>
+        <div id="flagsHint" class="hint">ORs the target pedal's required header flags into <code>0x0C..0x1F</code> without clearing existing bits.</div>
+      </div>
+      <div>
+        <label class="field" for="targetGroup">Target Category</label>
+        <select id="targetGroup"></select>
+        <div id="groupHint" class="hint">Keeps the original category if supported; auto-remaps unsupported ones (e.g. A1X <code>AG MODEL</code> → <code>FILTER</code>).</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="displayName">Display Name (max 10 ASCII)</label>
+        <input id="displayName" type="text" maxlength="10">
+        <div class="hint">Leave as-is to preserve the original name on the pedal LCD.</div>
+      </div>
+      <div>
+        <label class="field" for="newId">Effect ID</label>
+        <input id="newId" type="text" maxlength="10">
+        <div id="idHint" class="hint">Keeps the original ID if safe; otherwise auto-picks a collision-free ID in <code>0x&lt;grp&gt;001000</code>–<code>0x&lt;grp&gt;007fff</code>.</div>
+        <div style="margin-top:0.4rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <label style="font-size:0.78rem;color:var(--accent);cursor:pointer;text-decoration:underline;">
+            <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
+            Optional: check against FLST_SEQ.ZT2
+          </label>
+          <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+          <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+        <input id="outFile" type="text" maxlength="16">
+        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>AG_PUSL.ZD2</code>).</div>
+      </div>
+      <div></div>
+    </div>
+
+    <button id="portBtn" class="primary">Download Adapted .ZD2</button>
+    <div id="portStatus" class="status hidden"></div>
+  </div>
+
+  <div class="card note">
+    <strong>How cross-loading works:</strong> Zoom's FOUR and n-series pedals share the same TI C6000 <code>.ZD2</code> DSP format, so most effects only need their target header bitmask (<code>0x0C..0x1F</code>), category metadata (when moving e.g. A1X <code>AG MODEL</code> onto G1X FOUR), and a safe Effect ID updated. This tool shares local ID history with <a href="index.html">Pedalize Effect</a> so downloaded IDs won't collide across either tool.<br><br>
+    <strong>Safety &amp; recovery:</strong> Always keep a full backup of your pedal before installing cross-loaded effects. Some G3n/G5n delays (&gt;3000 ms, non-<code>3S</code>) can exceed FOUR-series RAM, and effects with &gt;4 parameters without <code>1U</code> paging may not expose all knobs on single-screen pedals. If an Effect ID collides in <code>FLST_SEQ.ZT2</code>, categories will show <em>"Missing effect / Not found"</em>—uninstall that <code>.ZD2</code> and power-cycle to restore everything.<br><br>
+    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> for binary inspection and code. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool (<code>port_zd2.py</code>) on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
+  </div>
+</div>
+
+<script>
+const GROUPS = {
+  0x01: { name: "DYNAMICS",   info: "DYNDYNMCS" },
+  0x02: { name: "FILTER",     info: "FLTFILTER" },
+  0x03: { name: "DRIVE",      info: "DRVDRIVE" },
+  0x04: { name: "AMP",        info: "AMPAMP" },
+  0x05: { name: "CABINET",    info: "CABCAB." },
+  0x06: { name: "MODULATION", info: "MODMOD." },
+  0x07: { name: "SFX",        info: "SFXSFX" },
+  0x08: { name: "DELAY",      info: "DLYDELAY" },
+  0x09: { name: "REVERB",     info: "REVREVERB" },
+  0x0B: { name: "PEDAL",      info: "PDLPEDAL" },
+  0x14: { name: "AG MODEL",   info: "AGMAG MOD" },
+};
+
+const TARGETS = {
+  g1xfour: { label: "G1X FOUR", orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
+  g1four:  { label: "G1 FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
+  a1xfour: { label: "A1X FOUR", orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
+  a1four:  { label: "A1 FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
+  b1xfour: { label: "B1X FOUR", orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
+  b1four:  { label: "B1 FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
+  g3xn:    { label: "G3Xn",     orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  g3n:     { label: "G3n",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  g5n:     { label: "G5n",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  b3n:     { label: "B3n",      orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+};
+
+const CRC32_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+  CRC32_TABLE[i] = c >>> 0;
+}
+
+function crc32(bytes, start, end) {
+  let crc = 0xFFFFFFFF;
+  for (let i = start; i < end; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+const dec = new TextDecoder("utf-8", { fatal: false });
+const enc = new TextEncoder();
+
+function readU32(bytes, off) {
+  return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
+}
+
+function writeU32(bytes, off, val) {
+  bytes[off] = val & 0xFF;
+  bytes[off + 1] = (val >>> 8) & 0xFF;
+  bytes[off + 2] = (val >>> 16) & 0xFF;
+  bytes[off + 3] = (val >>> 24) & 0xFF;
+}
+
+function findBytes(haystack, needle, start = 0) {
+  outer: for (let i = start; i <= haystack.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function readCString(bytes, start, maxLen) {
+  let end = start;
+  const limit = Math.min(bytes.length, start + maxLen);
+  while (end < limit && bytes[end] !== 0) end++;
+  return dec.decode(bytes.subarray(start, end));
+}
+
+function writePaddedAscii(bytes, start, len, str) {
+  for (let i = 0; i < len; i++) bytes[start + i] = 0;
+  for (let i = 0; i < Math.min(len - 1, str.length); i++) {
+    bytes[start + i] = str.charCodeAt(i) & 0x7F;
+  }
+}
+
+function parsePrmeParamCount(bytes) {
+  const idx = findBytes(bytes, enc.encode("PRME"));
+  if (idx === -1) return 0;
+  const size = readU32(bytes, idx + 4);
+  const raw = readCString(bytes, idx + 8, size);
+  const cleaned = raw.replace(/,\s*([}\]])/g, "$1");
+  try {
+    const parsed = JSON.parse(cleaned);
+    return (parsed.Parameters || []).length;
+  } catch {
+    return 0;
+  }
+}
+
+function parseFlstIds(bytes) {
+  const ids = new Map();
+  for (let off = 0; off + 26 <= bytes.length; off += 26) {
+    let any = false;
+    for (let k = 0; k < 26; k++) { if (bytes[off + k] !== 0) { any = true; break; } }
+    if (!any) continue;
+    const tag = readCString(bytes, off, 4);
+    if (tag === ">>>" || tag === "<<<") continue;
+    const name = readCString(bytes, off, 12);
+    const eid = readU32(bytes, off + 19);
+    if (name && eid) ids.set(eid, name);
+  }
+  return ids;
+}
+
+function defaultTargetGroup(origGroup, targetKey) {
+  const allowed = TARGETS[targetKey].groups;
+  if (allowed.includes(origGroup)) return origGroup;
+  if (origGroup === 0x14 && allowed.includes(0x02)) return 0x02;
+  return allowed.includes(0x07) ? 0x07 : allowed[0];
+}
+
+function suggestPortId(origId, targetGroup, targetKey, usedIds) {
+  const origGroup = (origId >>> 24) & 0xFF;
+  const origB2 = (origId >>> 16) & 0xFF;
+  const reqB2Zero = TARGETS[targetKey].requireB2Zero;
+  const collides = Boolean(usedIds && usedIds.has(origId));
+
+  if (targetGroup === origGroup && (!reqB2Zero || origB2 === 0) && !collides) {
+    return { id: origId, reason: "kept original ID" };
+  }
+
+  const reasons = [];
+  if (targetGroup !== origGroup) reasons.push("group remapped");
+  if (reqB2Zero && origB2 !== 0) reasons.push(`byte 2 was 0x${origB2.toString(16).padStart(2, "0")}`);
+  if (collides) reasons.push("original ID collided");
+
+  const base = (((targetGroup & 0xFF) << 24) | 0x00001000) >>> 0;
+  const seed = enc.encode(`${origId.toString(16).padStart(8, "0")}:port:${targetGroup.toString(16).padStart(2, "0")}`);
+  let slot = (crc32(seed, 0, seed.length) >>> 0) % 0x7000;
+  let cand = (base + slot) >>> 0;
+  if (usedIds && usedIds.size) {
+    for (let k = 0; k < 0x7000; k++) {
+      if (!usedIds.has(cand)) return { id: cand, reason: reasons.join("; ") };
+      slot = (slot + 1) % 0x7000;
+      cand = (base + slot) >>> 0;
+    }
+  }
+  return { id: cand, reason: reasons.join("; ") };
+}
+
+function compatibilityWarnings(raw, fileName, targetKey) {
+  const warns = [];
+  const tgt = TARGETS[targetKey];
+  if (tgt.singleScreen) {
+    const nParams = parsePrmeParamCount(raw);
+    const upper = fileName.toUpperCase();
+    if (nParams > 4 && !upper.includes("1U")) {
+      warns.push(`Has ${nParams} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on ${tgt.label}.`);
+    }
+    const grp = raw[0x5F];
+    const isBigOrigin = Boolean(raw[0x0C] & 0x01) && !Boolean(raw[0x0C] & 0x02);
+    if (isBigOrigin && (grp === 0x08 || grp === 0x09) && !upper.includes("3S")) {
+      warns.push(`Delay/reverb from a G3n/G5n/B3n without '3S' in filename may exceed ${tgt.label} RAM.`);
+    }
+  }
+  return warns;
+}
+
+const USED_IDS_KEY = "zoom_zd2_used_ids_v1";
+
+function loadSavedIds() {
+  const m = new Map();
+  try {
+    const raw = localStorage.getItem(USED_IDS_KEY);
+    if (!raw) return m;
+    const obj = JSON.parse(raw);
+    for (const [hex, info] of Object.entries(obj)) {
+      const n = parseInt(hex, 16) >>> 0;
+      if (!Number.isNaN(n) && info && typeof info === "object") {
+        m.set(n, { file: String(info.file || ""), key: String(info.key || "") });
+      }
+    }
+  } catch {}
+  return m;
+}
+
+function persistSavedIds(map) {
+  try {
+    const obj = {};
+    for (const [n, info] of map.entries()) {
+      obj["0x" + n.toString(16).padStart(8, "0")] = info;
+    }
+    localStorage.setItem(USED_IDS_KEY, JSON.stringify(obj));
+  } catch {}
+}
+
+let loaded = null;
+let flstIds = new Map();
+let savedIds = loadSavedIds();
+let userEditedId = false;
+
+const targetPedalSel = document.getElementById("targetPedal");
+const targetGroupSel = document.getElementById("targetGroup");
+
+for (const [key, tgt] of Object.entries(TARGETS)) {
+  const opt = document.createElement("option");
+  opt.value = key;
+  opt.textContent = tgt.label;
+  targetPedalSel.appendChild(opt);
+}
+
+function currentPortKey() {
+  if (!loaded) return "";
+  const grp = parseInt(targetGroupSel.value, 10);
+  return `${loaded.origId.toString(16).padStart(8, "0")}:port:${grp.toString(16).padStart(2, "0")}`;
+}
+
+function buildBlockedIds(pairKey) {
+  const blocked = new Set(flstIds.keys());
+  for (const [id, info] of savedIds.entries()) {
+    if (!pairKey || info.key !== pairKey) blocked.add(id);
+  }
+  return blocked;
+}
+
+function populateGroups(targetKey, selectedGroup) {
+  targetGroupSel.innerHTML = "";
+  for (const gid of TARGETS[targetKey].groups) {
+    const opt = document.createElement("option");
+    opt.value = String(gid);
+    opt.textContent = `${GROUPS[gid].name} (0x${gid.toString(16).padStart(2, "0")})`;
+    if (gid === selectedGroup) opt.selected = true;
+    targetGroupSel.appendChild(opt);
+  }
+}
+
+function refreshSuggestions() {
+  if (!loaded) return;
+  const targetKey = targetPedalSel.value;
+  const grp = parseInt(targetGroupSel.value, 10);
+
+  const warns = compatibilityWarnings(loaded.raw, loaded.fileName, targetKey);
+  const warnBox = document.getElementById("warnBox");
+  if (warns.length) {
+    warnBox.textContent = "Compatibility note: " + warns.join(" ");
+    warnBox.classList.remove("hidden");
+  } else {
+    warnBox.classList.add("hidden");
+  }
+
+  if (!userEditedId) {
+    const sug = suggestPortId(loaded.origId, grp, targetKey, buildBlockedIds(currentPortKey()));
+    document.getElementById("newId").value = "0x" + sug.id.toString(16).padStart(8, "0");
+    document.getElementById("idHint").textContent = `Auto-selected (${sug.reason}).`;
+  }
+  updateIdStatus();
+}
+
+function updateIdStatus() {
+  const st = document.getElementById("flstStatus");
+  const clearBtn = document.getElementById("clearHistoryBtn");
+  if (savedIds.size) {
+    clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
+    clearBtn.classList.remove("hidden");
+  } else {
+    clearBtn.classList.add("hidden");
+  }
+
+  const idVal = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
+  if (Number.isNaN(idVal)) { st.textContent = ""; return; }
+  const pairKey = currentPortKey();
+
+  if (flstIds.has(idVal)) {
+    st.style.color = "var(--err)";
+    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in FLST_SEQ.ZT2`;
+  } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
+    st.style.color = "var(--warn)";
+    st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+  } else if (flstIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Free (${flstIds.size} pedal IDs checked)`;
+  } else if (savedIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+  } else {
+    st.textContent = "";
+  }
+}
+
+targetPedalSel.addEventListener("change", () => {
+  if (!loaded) return;
+  userEditedId = false;
+  const targetKey = targetPedalSel.value;
+  populateGroups(targetKey, defaultTargetGroup(loaded.origGroup, targetKey));
+  refreshSuggestions();
+});
+
+targetGroupSel.addEventListener("change", () => {
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+document.getElementById("newId").addEventListener("input", () => {
+  userEditedId = true;
+  updateIdStatus();
+});
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+  savedIds = new Map();
+  try { localStorage.removeItem(USED_IDS_KEY); } catch {}
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+document.getElementById("flstInput").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  f.arrayBuffer().then(buf => {
+    flstIds = parseFlstIds(new Uint8Array(buf));
+    refreshSuggestions();
+  });
+});
+
+function handleFile(file) {
+  const errEl = document.getElementById("loadError");
+  const edEl = document.getElementById("editor");
+  const stEl = document.getElementById("portStatus");
+  errEl.classList.add("hidden");
+  stEl.classList.add("hidden");
+
+  file.arrayBuffer().then(buf => {
+    try {
+      const raw = new Uint8Array(buf);
+      if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
+        throw new Error("Not a valid .ZD2 (ZDLF) file.");
+      }
+      const origGroup = raw[0x5F];
+      const origId = readU32(raw, 0x60);
+      const origName = readCString(raw, 0x64, 11);
+      const origGroupName = (GROUPS[origGroup] ? GROUPS[origGroup].name : readCString(raw, 0x6F, 11));
+      const elfStart = findBytes(raw, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
+
+      loaded = { raw, fileName: file.name, origGroup, origId, origName, origGroupName, elfStart };
+      userEditedId = false;
+
+      document.getElementById("meta").innerHTML =
+        `<span>File: <b>${file.name}</b></span>` +
+        `<span>Size: <b>${raw.length} B</b></span>` +
+        `<span>Name: <b>${origName}</b></span>` +
+        `<span>Group: <b>${origGroupName} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
+        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>`;
+
+      const targetKey = targetPedalSel.value;
+      populateGroups(targetKey, defaultTargetGroup(origGroup, targetKey));
+      document.getElementById("displayName").value = origName;
+      const baseStem = file.name.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
+      document.getElementById("outFile").value = baseStem.slice(0, 8).toUpperCase() + ".ZD2";
+
+      refreshSuggestions();
+      edEl.classList.remove("hidden");
+    } catch (e) {
+      edEl.classList.add("hidden");
+      errEl.textContent = e.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+}
+
+function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, targetGroup, newId, displayName) {
+  const tgt = TARGETS[targetKey];
+  if ((newId >>> 24) !== targetGroup) {
+    throw new Error(`Effect ID top byte must match group 0x${targetGroup.toString(16).padStart(2, "0")}.`);
+  }
+  if (tgt.requireB2Zero && (((newId >>> 16) & 0xFF) !== 0)) {
+    throw new Error(`Byte 2 of Effect ID must be 0x00 for ${tgt.label} visibility.`);
+  }
+
+  const out = new Uint8Array(raw);
+  for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
+    out[0x0C + parseInt(relStr, 10)] |= mask;
+  }
+
+  if (targetGroup !== origGroup) {
+    const gInfo = GROUPS[targetGroup];
+    out[0x5F] = targetGroup;
+    writePaddedAscii(out, 0x6F, 11, gInfo.name);
+    const infoIdx = findBytes(out, enc.encode("INFO"));
+    if (infoIdx === -1) throw new Error("INFO chunk not found.");
+    const tagBytes = new Uint8Array(12);
+    enc.encode(gInfo.info).forEach((b, i) => { if (i < 12) tagBytes[i] = b; });
+    out.set(tagBytes, infoIdx + 12);
+  }
+
+  if (newId !== origId) {
+    writeU32(out, 0x60, newId);
+  }
+
+  if (displayName !== origName) {
+    writePaddedAscii(out, 0x64, 11, displayName);
+    if (elfStart !== -1 && origName) {
+      const needle = new Uint8Array(16);
+      for (let i = 0; i < Math.min(12, origName.length); i++) needle[i] = origName.charCodeAt(i) & 0x7F;
+      needle.fill(0xFF, 12, 16);
+      const nameHit = findBytes(out, needle, elfStart);
+      if (nameHit !== -1) writePaddedAscii(out, nameHit, 12, displayName);
+    }
+  }
+
+  const newCrc = (crc32(out, 12, out.length - 16) ^ 0xFFFFFFFF) >>> 0;
+  writeU32(out, 8, newCrc);
+  return { out, newCrc };
+}
+
+document.getElementById("portBtn").addEventListener("click", () => {
+  const stEl = document.getElementById("portStatus");
+  if (!loaded) return;
+  try {
+    const targetKey = targetPedalSel.value;
+    const targetGroup = parseInt(targetGroupSel.value, 10);
+    const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
+    if (!displayName) throw new Error("Display name cannot be empty.");
+    const newId = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
+    if (Number.isNaN(newId)) throw new Error("Enter a valid hex Effect ID.");
+
+    const outFile = document.getElementById("outFile").value.trim() || "PORT_FX.ZD2";
+    const { out, newCrc } = buildPortedZd2(
+      loaded.raw, loaded.origGroup, loaded.origId, loaded.origName, loaded.elfStart,
+      targetKey, targetGroup, newId, displayName
+    );
+
+    const blob = new Blob([out], { type: "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = outFile;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+
+    const pairKey = currentPortKey();
+    savedIds.set(newId, { file: outFile, key: pairKey });
+    persistSavedIds(savedIds);
+    updateIdStatus();
+
+    stEl.className = "status ok";
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · target=${TARGETS[targetKey].label} · group=${GROUPS[targetGroup].name} · id=0x${newId.toString(16).padStart(8, "0")} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
+    stEl.classList.remove("hidden");
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+    stEl.classList.remove("hidden");
+  }
+});
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+["dragenter", "dragover"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
+);
+drop.addEventListener("drop", e => {
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>

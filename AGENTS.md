@@ -4,9 +4,10 @@ Technical context and invariants for AI coding assistants working on `zoom-zd2-t
 
 ## Repository Overview
 
-- `index.html` — Self-contained, zero-dependency browser patcher (served via GitHub Pages). Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
-- `pedalize_zd2.py` — Standalone stdlib-only Python 3 CLI (supports `--list`, flags, and TTY interactive prompts).
-- **Parity invariant:** `index.html` and `pedalize_zd2.py` must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs.
+- `index.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI).
+- `port.html` / `port_zd2.py` — Cross-loader for porting `.ZD2` effects between compatible Zoom pedals (browser + stdlib-only Python CLI).
+- Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
+- **Parity invariant:** Each browser page (`index.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs.
 
 ## Hardware-Verified Zoom G1X FOUR `.ZD2` Rules
 

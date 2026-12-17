@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""
+port_zd2.py - Cross-load Zoom .ZD2 effect files between compatible pedals
+(e.g. A1X FOUR, B3n, G3Xn, G5n -> G1X FOUR). Stdlib-only, zero dependencies.
+
+Examples:
+    python3 port_zd2.py AG_PUSL.ZD2
+    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2
+    python3 port_zd2.py B_COMP.ZD2 --target g1xfour -o B_COMP_G.ZD2
+"""
+
+import argparse
+import json
+import os
+import re
+import struct
+import sys
+import zlib
+
+GROUPS: dict[int, tuple[str, bytes]] = {
+    0x01: ("DYNAMICS", b"DYNDYNMCS\x00\x00\x00"),
+    0x02: ("FILTER", b"FLTFILTER\x00\x00\x00"),
+    0x03: ("DRIVE", b"DRVDRIVE\x00\x00\x00\x00"),
+    0x04: ("AMP", b"AMPAMP\x00\x00\x00\x00\x00\x00"),
+    0x05: ("CABINET", b"CABCAB.\x00\x00\x00\x00\x00"),
+    0x06: ("MODULATION", b"MODMOD.\x00\x00\x00\x00\x00"),
+    0x07: ("SFX", b"SFXSFX\x00\x00\x00\x00\x00\x00"),
+    0x08: ("DELAY", b"DLYDELAY\x00\x00\x00\x00"),
+    0x09: ("REVERB", b"REVREVERB\x00\x00\x00"),
+    0x0B: ("PEDAL", b"PDLPEDAL\x00\x00\x00\x00"),
+    0x14: ("AG MODEL", b"AGMAG MOD\x00\x00\x00"),
+}
+
+GROUP_ALIASES: dict[str, int] = {
+    "dynamics": 0x01, "dyn": 0x01,
+    "filter": 0x02, "flt": 0x02,
+    "drive": 0x03, "drv": 0x03,
+    "amp": 0x04,
+    "cabinet": 0x05, "cab": 0x05,
+    "modulation": 0x06, "mod": 0x06,
+    "sfx": 0x07,
+    "delay": 0x08, "dly": 0x08,
+    "reverb": 0x09, "rev": 0x09,
+    "pedal": 0x0B, "pdl": 0x0B,
+    "agmodel": 0x14, "agm": 0x14, "ag": 0x14,
+}
+
+# Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora)
+TARGETS: dict[str, dict] = {
+    "g1xfour": {
+        "label": "G1X FOUR",
+        "or_flags": {0x00: 0x02, 0x04: 0x01, 0x0C: 0x80},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": True,
+        "single_screen": True,
+    },
+    "g1four": {
+        "label": "G1 FOUR",
+        "or_flags": {0x00: 0x02, 0x04: 0x01, 0x0C: 0x80},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
+        "require_b2_zero": True,
+        "single_screen": True,
+    },
+    "a1xfour": {
+        "label": "A1X FOUR",
+        "or_flags": {0x00: 0x02, 0x06: 0x01},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x14],
+        "require_b2_zero": False,
+        "single_screen": True,
+    },
+    "a1four": {
+        "label": "A1 FOUR",
+        "or_flags": {0x00: 0x02, 0x06: 0x01},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x14],
+        "require_b2_zero": False,
+        "single_screen": True,
+    },
+    "b1xfour": {
+        "label": "B1X FOUR",
+        "or_flags": {0x00: 0x02, 0x08: 0x01},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": False,
+        "single_screen": True,
+    },
+    "b1four": {
+        "label": "B1 FOUR",
+        "or_flags": {0x00: 0x02, 0x08: 0x01},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
+        "require_b2_zero": False,
+        "single_screen": True,
+    },
+    "g3xn": {
+        "label": "G3Xn",
+        "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": False,
+        "single_screen": False,
+    },
+    "g3n": {
+        "label": "G3n",
+        "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": False,
+        "single_screen": False,
+    },
+    "g5n": {
+        "label": "G5n",
+        "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": False,
+        "single_screen": False,
+    },
+    "b3n": {
+        "label": "B3n",
+        "or_flags": {0x00: 0x01, 0x08: 0x01},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
+        "require_b2_zero": False,
+        "single_screen": False,
+    },
+}
+
+
+def parse_flst_ids(data: bytes) -> dict[int, str]:
+    ids: dict[int, str] = {}
+    for off in range(0, len(data) - 25, 26):
+        rec = data[off : off + 26]
+        if not any(rec) or rec[:4] in (b">>>\x00", b"<<<\x00"):
+            continue
+        name = rec[:12].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        eid = struct.unpack_from("<I", rec, 19)[0]
+        if name and eid:
+            ids[eid] = name
+    return ids
+
+
+def parse_prme_param_count(data: bytes) -> int:
+    idx = data.find(b"PRME")
+    if idx == -1:
+        return 0
+    size = struct.unpack_from("<I", data, idx + 4)[0]
+    raw_json = data[idx + 8 : idx + 8 + size].split(b"\x00")[0].decode("utf-8", errors="replace")
+    cleaned = re.sub(r",\s*([}\]])", r"\1", raw_json)
+    try:
+        parsed = json.loads(cleaned)
+        return len(parsed.get("Parameters", []))
+    except Exception:
+        return 0
+
+
+def parse_group_arg(value: str) -> int:
+    key = re.sub(r"[\s_-]+", "", value).lower()
+    if key in GROUP_ALIASES:
+        return GROUP_ALIASES[key]
+    try:
+        g = int(value, 16) if value.lower().startswith("0x") else int(value, 10)
+        if g in GROUPS:
+            return g
+    except ValueError:
+        pass
+    valid = ", ".join(f"{name} (0x{gid:02x})" for gid, (name, _) in sorted(GROUPS.items()))
+    raise ValueError(f"Unknown group '{value}'. Valid groups: {valid}")
+
+
+def default_target_group(orig_group: int, target_key: str) -> int:
+    allowed = TARGETS[target_key]["groups"]
+    if orig_group in allowed:
+        return orig_group
+    if orig_group == 0x14 and 0x02 in allowed:
+        return 0x02  # AG MODEL -> FILTER
+    return 0x07 if 0x07 in allowed else allowed[0]
+
+
+def suggest_port_id(
+    orig_id: int,
+    target_group: int,
+    target_key: str,
+    used_ids: set[int] | None = None,
+) -> tuple[int, str]:
+    orig_group = (orig_id >> 24) & 0xFF
+    orig_b2 = (orig_id >> 16) & 0xFF
+    req_b2_zero = TARGETS[target_key]["require_b2_zero"]
+    collides = bool(used_ids and orig_id in used_ids)
+
+    if target_group == orig_group and (not req_b2_zero or orig_b2 == 0) and not collides:
+        return orig_id, "kept original ID"
+
+    reasons = []
+    if target_group != orig_group:
+        reasons.append("group remapped")
+    if req_b2_zero and orig_b2 != 0:
+        reasons.append(f"byte 2 was 0x{orig_b2:02x}")
+    if collides:
+        reasons.append("original ID collided")
+
+    base = ((target_group & 0xFF) << 24) | 0x00001000
+    seed = f"{orig_id:08x}:port:{target_group:02x}".encode("utf-8")
+    slot = (zlib.crc32(seed) & 0xFFFFFFFF) % 0x7000
+    cand = base + slot
+    if used_ids:
+        for _ in range(0x7000):
+            if cand not in used_ids:
+                return cand, "; ".join(reasons)
+            slot = (slot + 1) % 0x7000
+            cand = base + slot
+    return cand, "; ".join(reasons)
+
+
+def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[str]:
+    warns = []
+    tgt = TARGETS[target_key]
+    if tgt["single_screen"]:
+        n_params = parse_prme_param_count(raw)
+        upper = os.path.basename(filename).upper()
+        if n_params > 4 and "1U" not in upper:
+            warns.append(f"Has {n_params} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on {tgt['label']}.")
+        grp = raw[0x5F]
+        is_big_origin = bool(raw[0x0C] & 0x01) and not bool(raw[0x0C] & 0x02)
+        if is_big_origin and grp in (0x08, 0x09) and "3S" not in upper:
+            warns.append(f"Delay/reverb from a G3n/G5n/B3n without '3S' in filename may exceed {tgt['label']} RAM.")
+    return warns
+
+
+def port_zd2(
+    raw: bytes,
+    target_key: str,
+    target_group: int | None = None,
+    new_id: int | None = None,
+    display_name: str | None = None,
+    used_ids: set[int] | None = None,
+) -> tuple[bytes, dict]:
+    if len(raw) < 0x80 or raw[:4] != b"ZDLF":
+        raise ValueError("Not a valid .ZD2 (ZDLF) file")
+    if target_key not in TARGETS:
+        raise ValueError(f"Unknown target '{target_key}'. Valid: {', '.join(TARGETS)}")
+
+    tgt = TARGETS[target_key]
+    orig_group = raw[0x5F]
+    orig_id = struct.unpack_from("<I", raw, 0x60)[0]
+    orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
+
+    if target_group is None:
+        target_group = default_target_group(orig_group, target_key)
+    if target_group not in GROUPS:
+        raise ValueError(f"Unsupported group 0x{target_group:02x}")
+
+    if new_id is None:
+        new_id, id_reason = suggest_port_id(orig_id, target_group, target_key, used_ids)
+    else:
+        id_reason = "user-specified"
+        if (new_id >> 24) != target_group:
+            raise ValueError(f"Effect ID 0x{new_id:08x} top byte must match group 0x{target_group:02x}")
+        if tgt["require_b2_zero"] and ((new_id >> 16) & 0xFF) != 0:
+            raise ValueError(f"Byte 2 of Effect ID should be 0x00 for {tgt['label']} visibility (got 0x{new_id:08x})")
+
+    final_name = (display_name.strip()[:10] if display_name else orig_name)
+    if not final_name:
+        raise ValueError("Display name cannot be empty")
+
+    out = bytearray(raw)
+
+    # 1. OR required target device flags into 0x0C..0x1F (preserves existing compatible bits)
+    for rel_off, mask in tgt["or_flags"].items():
+        out[0x0C + rel_off] |= mask
+
+    # 2. Update group byte, group label, and INFO chunk tag if group changed
+    if target_group != orig_group:
+        g_label, info_tag = GROUPS[target_group]
+        out[0x5F] = target_group
+        out[0x6F:0x7A] = g_label.encode("ascii")[:10].ljust(11, b"\x00")
+        info_idx = out.find(b"INFO")
+        if info_idx == -1:
+            raise ValueError("INFO chunk not found")
+        out[info_idx + 12 : info_idx + 24] = info_tag
+
+    # 3. Update Effect ID if changed
+    if new_id != orig_id:
+        struct.pack_into("<I", out, 0x60, new_id)
+
+    # 4. Update display name in header and in-ELF sentinel if changed
+    if final_name != orig_name:
+        out[0x64:0x6F] = final_name.encode("ascii")[:10].ljust(11, b"\x00")
+        elf_start = out.find(b"\x7fELF")
+        if elf_start != -1 and orig_name:
+            needle = orig_name.encode("ascii").ljust(12, b"\x00") + b"\xff\xff\xff\xff"
+            name_hit = out.find(needle, elf_start)
+            if name_hit != -1:
+                out[name_hit : name_hit + 12] = final_name.encode("ascii")[:11].ljust(12, b"\x00")
+
+    # 5. Recompute inverted CRC32 over bytes [12:-16]
+    crc = zlib.crc32(out[12:-16], 0) ^ 0xFFFFFFFF
+    struct.pack_into("<I", out, 8, crc)
+
+    meta = {
+        "orig_id": orig_id,
+        "new_id": new_id,
+        "id_reason": id_reason,
+        "orig_group": orig_group,
+        "target_group": target_group,
+        "display_name": final_name,
+        "crc": crc,
+    }
+    return bytes(out), meta
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Cross-load Zoom .ZD2 effects between compatible pedals (e.g. A1X FOUR / B3n / G5n -> G1X FOUR)."
+    )
+    parser.add_argument("input", help="Source .ZD2 effect file")
+    parser.add_argument("-t", "--target", default="g1xfour", choices=sorted(TARGETS), help="Target pedal (default: g1xfour)")
+    parser.add_argument("-g", "--group", help="Target category name or hex byte (e.g. FILTER, AMP, 0x02). Default: keep if supported, else remap.")
+    parser.add_argument("-n", "--name", help="Optional new display name (max 10 ASCII chars)")
+    parser.add_argument("--id", help="Optional custom 32-bit hex Effect ID (default: keep if safe, else auto-pick)")
+    parser.add_argument("--flst", help="Optional FLST_SEQ.ZT2 file to check against for Effect ID collisions")
+    parser.add_argument("-o", "--output", help="Output .ZD2 filename")
+    args = parser.parse_args()
+
+    with open(args.input, "rb") as f:
+        raw = f.read()
+
+    if len(raw) < 0x80 or raw[:4] != b"ZDLF":
+        sys.exit("Error: Not a valid .ZD2 (ZDLF) file")
+
+    flst_ids: dict[int, str] = {}
+    if args.flst:
+        with open(args.flst, "rb") as f:
+            flst_ids = parse_flst_ids(f.read())
+
+    orig_group = raw[0x5F]
+    orig_id = struct.unpack_from("<I", raw, 0x60)[0]
+    orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
+    orig_glabel = GROUPS.get(orig_group, (f"0x{orig_group:02x}", b""))[0]
+
+    for w in compatibility_warnings(raw, args.input, args.target):
+        print(f"Warning: {w}", file=sys.stderr)
+
+    target_group = parse_group_arg(args.group) if args.group else default_target_group(orig_group, args.target)
+    new_id = int(args.id, 16) if args.id else None
+    display_name = args.name
+    output_path = args.output
+
+    if not args.group and not args.id and not args.name and not args.output and sys.stdin.isatty():
+        try:
+            tgt = TARGETS[args.target]
+            print(f"{os.path.basename(args.input)}  name='{orig_name}'  group={orig_glabel} (0x{orig_group:02x})  id=0x{orig_id:08x}")
+            print(f"Target pedal: {tgt['label']}")
+            if orig_group not in tgt["groups"]:
+                print(f"Note: Group {orig_glabel} (0x{orig_group:02x}) does not exist on {tgt['label']} and will be remapped.")
+            allowed_str = ", ".join(GROUPS[g][0] for g in tgt["groups"])
+            def_gname = GROUPS[target_group][0]
+            while True:
+                g_in = input(f"Target category ({allowed_str}) [{def_gname}]: ").strip()
+                if not g_in:
+                    break
+                try:
+                    cand_g = parse_group_arg(g_in)
+                    if cand_g not in tgt["groups"]:
+                        print(f"  {GROUPS[cand_g][0]} is not a standard category on {tgt['label']}.")
+                        continue
+                    target_group = cand_g
+                    break
+                except ValueError as e:
+                    print(f"  {e}")
+
+            sug_id, reason = suggest_port_id(orig_id, target_group, args.target, set(flst_ids))
+            while True:
+                i_in = input(f"Effect ID ({reason}) [0x{sug_id:08x}]: ").strip()
+                if not i_in:
+                    new_id = sug_id
+                    break
+                try:
+                    cand_id = int(i_in, 16)
+                    if (cand_id >> 24) != target_group:
+                        print(f"  Top byte must be 0x{target_group:02x} to match {GROUPS[target_group][0]}.")
+                        continue
+                    if tgt["require_b2_zero"] and ((cand_id >> 16) & 0xFF) != 0:
+                        print(f"  Byte 2 must be 0x00 for {tgt['label']} visibility.")
+                        continue
+                    if cand_id in flst_ids:
+                        print(f"  Collides with {flst_ids[cand_id]} in {args.flst}.")
+                        continue
+                    new_id = cand_id
+                    break
+                except ValueError:
+                    print("  Enter a hex ID like 0x02001000 (or press Enter).")
+
+            d_in = input(f"Display name (max 10 ASCII) [{orig_name}]: ").strip()
+            display_name = (d_in or orig_name)[:10]
+
+            stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
+            sug_out = f"{stem[:8].upper()}.ZD2"
+            o_in = input(f"Output filename [{sug_out}]: ").strip()
+            output_path = o_in or sug_out
+        except (KeyboardInterrupt, EOFError):
+            sys.exit("\nCancelled.")
+    else:
+        if new_id is not None and new_id in flst_ids:
+            sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst}")
+        if not output_path:
+            stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
+            output_path = f"{stem[:8].upper()}.ZD2"
+
+    patched, meta = port_zd2(
+        raw,
+        target_key=args.target,
+        target_group=target_group,
+        new_id=new_id,
+        display_name=display_name,
+        used_ids=set(flst_ids),
+    )
+
+    with open(output_path, "wb") as f:
+        f.write(patched)
+
+    g_out = GROUPS[meta["target_group"]][0]
+    print(
+        f"Wrote {output_path} ({len(patched)} B) | target={TARGETS[args.target]['label']} | "
+        f"'{meta['display_name']}' | group={g_out} (0x{meta['target_group']:02x}) | "
+        f"id=0x{meta['new_id']:08x} ({meta['id_reason']}) | crc=0x{meta['crc']:08x}"
+    )
+
+
+if __name__ == "__main__":
+    main()

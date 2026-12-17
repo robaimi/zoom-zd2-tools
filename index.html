@@ -29,6 +29,28 @@
     padding: 2rem 1rem 4rem;
   }
   .wrap { max-width: 720px; margin: 0 auto; }
+  .nav {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .nav a {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.4rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-decoration: none;
+    background: var(--card);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .nav a:hover { border-color: var(--accent); color: var(--text); }
+  .nav a.active {
+    background: rgba(79, 156, 249, 0.14);
+    border-color: var(--accent);
+    color: var(--text);
+  }
   h1 { margin: 0 0 0.25rem; font-size: 1.55rem; letter-spacing: -0.02em; }
   .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
   .card {
@@ -166,6 +188,11 @@
 </head>
 <body>
 <div class="wrap">
+  <nav class="nav">
+    <a href="index.html" class="active">Pedalize Effect</a>
+    <a href="port.html">Cross-Load Effect</a>
+  </nav>
+
   <h1>Add Expression-Pedal Control to Any Zoom .ZD2</h1>
   <p class="sub">Turn any Zoom <code>.ZD2</code> effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed. Verified on G1X FOUR (likely works on other expression-equipped <code>.ZD2</code> pedals). Runs locally in your browser; nothing is uploaded.</p>
 
