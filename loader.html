@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zoom .ZD2 Browser Effect Loader (WebMIDI)</title>
+<title>Zoom .ZD2 Effect Loader / Downloader (WebMIDI)</title>
 <meta name="description" content="Connect your Zoom G1X FOUR (and compatible FOUR/n-series pedals) over USB WebMIDI to inspect, back up, download, install, and uninstall .ZD2 effects directly from your browser.">
 <style>
   :root {
@@ -236,10 +236,10 @@
   <nav class="nav">
     <a href="index.html">Pedalize Effect</a>
     <a href="port.html">Cross-Load Effect</a>
-    <a href="loader.html" class="active">Effect Loader</a>
+    <a href="loader.html" class="active">Effect Loader / Downloader</a>
   </nav>
 
-  <h1>Zoom .ZD2 Browser Effect Loader</h1>
+  <h1>Zoom .ZD2 Effect Loader / Downloader</h1>
   <p class="sub">Connect your Zoom G1X FOUR (or compatible FOUR / n-series pedal) over USB WebMIDI to inspect installed effects, back up <code>FLST_SEQ.ZT2</code>, download <code>.ZD2</code> files, and safely install or uninstall effects—100% locally in Chrome, Edge, or Opera.</p>
 
   <div id="browserWarn" class="warn-box hidden"></div>
@@ -314,6 +314,10 @@
     <div class="filter-bar">
       <input id="searchFx" type="text" placeholder="Filter by filename or ID...">
       <select id="groupFilter"><option value="">All categories</option></select>
+      <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.8rem;color:var(--muted);cursor:pointer;white-space:nowrap;">
+        <input id="showUninstalled" type="checkbox">
+        <span id="showUninstalledLabel">Show uninstalled catalog</span>
+      </label>
     </div>
     <div style="overflow-x:auto;">
       <table class="fx-table">
@@ -394,20 +398,29 @@ function renderEffectsTable() {
   if (!flstParsed) { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
 
+  const showUninstalled = document.getElementById("showUninstalled").checked;
+  const allRows = flstEntries(flstParsed);
+  const isOnPedal = (r) => Boolean(r.installed) || fileSizes.has(r.effect.toUpperCase());
+  const installedCount = allRows.filter(isOnPedal).length;
+  const catalogOnlyCount = allRows.length - installedCount;
+  document.getElementById("showUninstalledLabel").textContent = `Show uninstalled catalog (${catalogOnlyCount})`;
+
   const grpSel = document.getElementById("groupFilter");
   const curGrp = grpSel.value;
   grpSel.innerHTML = `<option value="">All categories</option>`;
   for (const g of flstParsed.groups) {
+    const cnt = showUninstalled ? g.effects.length : g.effects.filter(isOnPedal).length;
+    if (!cnt && !showUninstalled) continue;
     const opt = document.createElement("option");
     opt.value = String(g.group);
-    opt.textContent = `${GROUP_NAMES[g.group] || ("0x" + g.group.toString(16))} (${g.effects.length})`;
+    opt.textContent = `${GROUP_NAMES[g.group] || ("0x" + g.group.toString(16))} (${cnt})`;
     if (opt.value === curGrp) opt.selected = true;
     grpSel.appendChild(opt);
   }
 
   const q = document.getElementById("searchFx").value.trim().toLowerCase();
-  const allRows = flstEntries(flstParsed);
   const rows = allRows.filter(r => {
+    if (!showUninstalled && !isOnPedal(r)) return false;
     if (curGrp && String(r.group) !== curGrp) return false;
     if (!q) return true;
     return r.effect.toLowerCase().includes(q) || hexId(r.id).includes(q);
@@ -420,7 +433,9 @@ function renderEffectsTable() {
     });
   }
   document.getElementById("sizeSortTh").textContent = sizeSort === -1 ? "Size ↓" : (sizeSort === 1 ? "Size ↑" : "Size ↕");
-  document.getElementById("effectsTitle").textContent = `Installed Effects (${allRows.length} in FLST_SEQ.ZT2)`;
+  document.getElementById("effectsTitle").textContent = catalogOnlyCount
+    ? `Installed Effects (${installedCount} installed · ${catalogOnlyCount} catalog-only)`
+    : `Installed Effects (${installedCount} in FLST_SEQ.ZT2)`;
 
   const tbody = document.getElementById("fxBody");
   tbody.innerHTML = "";
@@ -428,20 +443,25 @@ function renderEffectsTable() {
   for (const r of rows) {
     const tr = document.createElement("tr");
     const gName = GROUP_NAMES[r.group] || ("0x" + r.group.toString(16));
+    const onPedal = isOnPedal(r);
     const sz = fileSizes.get(r.effect.toUpperCase());
+    const szCell = !onPedal ? `<span style="color:var(--muted);">Not installed</span>` : formatBytes(sz);
+    if (!onPedal) tr.style.opacity = "0.6";
     tr.innerHTML =
       `<td><b>${r.effect}</b></td>` +
       `<td>${gName}</td>` +
       `<td>${hexId(r.id)}</td>` +
       `<td>${r.version}</td>` +
-      `<td>${formatBytes(sz)}</td>` +
+      `<td>${szCell}</td>` +
       `<td><div class="fx-actions">` +
-      `<button class="secondary sm" data-act="dl">Download</button>` +
-      `<button class="secondary sm" data-act="pedalize">Pedalize →</button>` +
-      `<button class="danger sm" data-act="del">Uninstall</button>` +
+      `<button class="secondary sm" data-act="dl" ${onPedal ? "" : "disabled"} title="Download this .ZD2 effect file from your pedal to your computer">Download</button>` +
+      `<button class="secondary sm" data-act="pedalize" ${onPedal ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>` +
+      `<button class="danger sm" data-act="del" title="Remove this effect from your pedal and FLST_SEQ.ZT2">Uninstall</button>` +
       `</div></td>`;
-    tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
-    tr.querySelector('[data-act="pedalize"]').addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
+    if (onPedal) {
+      tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
+      tr.querySelector('[data-act="pedalize"]').addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
+    }
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
   }
@@ -696,6 +716,13 @@ async function uninstallEffectFromPedal(fileName) {
 
 document.getElementById("installBtn").addEventListener("click", async () => {
   if (!queue.length || busy) return;
+  if (queue.length > 1) {
+    const totalBytes = queue.reduce((s, q) => s + q.bytes.length, 0);
+    const list = queue.map(q => `• ${q.fileName} (${formatBytes(q.bytes.length)})`).join("\n");
+    if (!confirm(`Install ${queue.length} effects (${formatBytes(totalBytes)} total) to your pedal?\n\n${list}\n\nLive flash space and FLST_SEQ.ZT2 IDs will be verified before writing.`)) {
+      return;
+    }
+  }
   const upSt = document.getElementById("uploadStatus");
   const upProg = document.getElementById("uploadProgress");
   const upBar = document.getElementById("uploadProgressBar");
@@ -749,6 +776,7 @@ document.getElementById("sizeSortTh").addEventListener("click", () => {
 });
 document.getElementById("searchFx").addEventListener("input", renderEffectsTable);
 document.getElementById("groupFilter").addEventListener("change", renderEffectsTable);
+document.getElementById("showUninstalled").addEventListener("change", renderEffectsTable);
 document.getElementById("autoRenumber").addEventListener("change", renderQueue);
 document.getElementById("clearStagedBtn").addEventListener("click", () => {
   queue = [];

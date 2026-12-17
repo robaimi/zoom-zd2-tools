@@ -294,7 +294,7 @@
   <nav class="nav">
     <a href="index.html" class="active">Pedalize Effect</a>
     <a href="port.html">Cross-Load Effect</a>
-    <a href="loader.html">Effect Loader</a>
+    <a href="loader.html">Effect Loader / Downloader</a>
   </nav>
 
   <h1>Add Expression-Pedal Control to Any Zoom .ZD2</h1>
@@ -362,8 +362,8 @@
     </details>
 
     <div class="btn-row">
-      <button id="patchBtn" class="primary">Download Patched .ZD2</button>
-      <button id="installPedalBtn" class="secondary">Install to Pedal</button>
+      <button id="patchBtn" class="primary" title="Save a new PEDAL-category .ZD2 copy with the selected parameter bound to your expression pedal">Download Patched .ZD2</button>
+      <button id="installPedalBtn" class="secondary" title="Patch a PEDAL-category copy, verify connected pedal model, flash space, and live FLST_SEQ.ZT2 IDs, and install directly over USB WebMIDI">Install to Pedal</button>
     </div>
     <div id="installProgress" class="progress hidden"><div id="installProgressBar" class="progress-bar"></div></div>
     <div id="patchStatus" class="status hidden"></div>
@@ -982,7 +982,12 @@ installPedalBtn.addEventListener("click", async () => {
 
 function pickZd2File(fileList) {
   const arr = Array.from(fileList || []);
-  return arr.find(f => /\.zd2$/i.test(f.name)) || arr[0] || null;
+  const zd2s = arr.filter(f => /\.zd2$/i.test(f.name));
+  if (zd2s.length > 1) {
+    const ok = confirm(`You dropped ${zd2s.length} .ZD2 files. Pedalize Effect edits one effect at a time — load ${zd2s[0].name}?`);
+    if (!ok) return null;
+  }
+  return zd2s[0] || arr[0] || null;
 }
 
 const drop = document.getElementById("drop");

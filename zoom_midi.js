@@ -628,7 +628,7 @@
         const needKb = Math.ceil((netBytesNeeded + FLASH_HEADROOM_BYTES) / 1024);
         const freeKb = Math.floor(du.avail / 1024);
         throw new Error(
-          `Not enough flash space on pedal: need ~${needKb} KB (incl. 16 KB headroom), only ${freeKb} KB free. Uninstall an effect in Effect Loader first.`
+          `Not enough flash space on pedal: need ~${needKb} KB (incl. 16 KB headroom), only ${freeKb} KB free. Uninstall an effect in Effect Loader / Downloader first.`
         );
       }
 
