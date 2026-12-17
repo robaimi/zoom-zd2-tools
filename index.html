@@ -203,7 +203,8 @@
   </div>
 
   <div class="card note">
-    <strong>Hardware test status:</strong> Verified on a real Zoom G1X FOUR with <code>RACKCOMP.ZD2</code> bound to <code>VOL</code> (parameter slot 4 of 4, range 0–100). Other parameter slots (1–3), non-volume parameters (<code>Mix</code>, <code>Gain</code>, <code>Rate</code>), and other X-series pedals haven't been hardware-tested yet—always keep a backup of your pedal before installing.<br><br>
+    <strong>Pedal behavior &amp; limits:</strong> Patched effects are placed in the <strong>PEDAL</strong> category (<code>0x0b</code>), which the G1X FOUR firmware requires for expression-pedal routing. Firmware limits you to <strong>one PEDAL-category effect per patch</strong> and <strong>one expression-controlled parameter per effect</strong> (audio sweeps smoothly, though the LCD knob won't animate). Choose an Effect ID that does not collide with an existing effect in <code>FLST_SEQ.ZT2</code>.<br><br>
+    <strong>Hardware test status:</strong> Verified on a real Zoom G1X FOUR with <code>RACKCOMP.ZD2</code> (<code>VOL</code>, slot 4) and <code>LOWPASSF.ZD2</code> (<code>FREQ</code> in slot 1 and <code>BAL</code> in slot 4). Other X-series pedals haven't been hardware-tested yet—always keep a backup of your pedal before installing.<br><br>
     <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> for binary inspection and code, human hardware-tested. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a> and <a href="https://github.com/Comet-Flower-Labs/comet-flower-updater/blob/master/FORMAT.md" target="_blank" rel="noopener">Comet Flower Labs' FORMAT.md</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>

@@ -22,8 +22,15 @@ Install the patched `.ZD2` onto your pedal using [`zoom-zt2`](https://github.com
 
 ## Hardware Verification Status
 
-- **Verified on hardware (Zoom G1X FOUR):** `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). The pedal sweeps `VOL` cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
-- **Not yet tested on hardware:** parameter slots 1–3, non-volume parameters (`Mix`, `Gain`, `Rate`, etc.), and other X-series pedals (B1X FOUR, A1X FOUR, G3Xn, G5n). If you test another effect or pedal, please open an Issue with what worked (or didn't).
+- **Verified on hardware (Zoom G1X FOUR):**
+  - `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). `VOL` sweeps cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
+  - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
+- **Confirmed G1X FOUR firmware limits & gotchas:**
+  - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
+  - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.
+  - **One parameter per effect:** if multiple parameters have bit `0x40` set, the firmware only sweeps the first flagged parameter.
+  - **Effect IDs must be unique:** colliding with an existing ID in `FLST_SEQ.ZT2` breaks the pedal's effect index until the duplicate is uninstalled.
+- **Not yet tested on hardware:** other X-series pedals (B1X FOUR, A1X FOUR, G3Xn, G5n). If you test another effect or pedal, please open an Issue with what worked (or didn't).
 
 ## How the Patch Works (No ELF Code or Relocation Changes)
 
