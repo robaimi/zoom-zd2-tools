@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zoom .ZD2 Expression-Pedal Patcher</title>
+<style>
+  :root {
+    --bg: #111317;
+    --card: #1a1d24;
+    --border: #2c313c;
+    --text: #e8ecf2;
+    --muted: #9aa3b2;
+    --accent: #4f9cf9;
+    --accent-hover: #6cb0ff;
+    --ok: #38c172;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 2rem 1rem 4rem;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { margin: 0 0 0.25rem; font-size: 1.55rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 1.75rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop:hover, .drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+  }
+  .drop strong { color: var(--accent); }
+  .drop input { display: none; }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+  .meta b { color: var(--text); }
+  label.field {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  input[type="text"], select {
+    width: 100%;
+    background: #12151b;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+    font-family: var(--mono);
+  }
+  input[type="text"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .param-list {
+    display: grid;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+  }
+  .param-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    background: #12151b;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.88rem;
+  }
+  .param-row:hover { border-color: var(--accent); }
+  .param-row input { accent-color: var(--accent); }
+  .param-name { font-weight: 600; color: var(--text); min-width: 88px; }
+  .param-info { color: var(--muted); font-size: 0.82rem; }
+  .badge {
+    margin-left: auto;
+    font-size: 0.72rem;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    background: rgba(56, 193, 114, 0.16);
+    color: var(--ok);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+    cursor: pointer;
+  }
+  button.primary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #0b0e14;
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  .status {
+    margin-top: 0.75rem;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .note {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .note strong { color: var(--text); }
+  .note a { color: var(--accent); text-decoration: none; }
+  .note a:hover { text-decoration: underline; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Zoom .ZD2 Expression-Pedal Patcher</h1>
+  <p class="sub">Bind your Zoom G1X FOUR expression pedal to a parameter of an existing <code>.ZD2</code> effect—runs 100% locally in your browser. Nothing is uploaded.</p>
+
+  <div class="card">
+    <div id="drop" class="drop">
+      <input id="fileInput" type="file" accept=".zd2,.ZD2">
+      <div>Drop a <strong>.ZD2</strong> file here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:0.3rem;">Bring your own effect file (e.g. <code>RACKCOMP.ZD2</code>) dumped from hardware you own.</div>
+    </div>
+    <div id="loadError" class="status err hidden"></div>
+  </div>
+
+  <div id="editor" class="card hidden">
+    <div id="meta" class="meta"></div>
+
+    <label class="field">Parameter to bind to expression pedal</label>
+    <div id="paramList" class="param-list"></div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="displayName">New Display Name (max 10 ASCII)</label>
+        <input id="displayName" type="text" maxlength="10">
+      </div>
+      <div>
+        <label class="field" for="newId">New Effect ID (group 0x0b, byte 2 = 0x00)</label>
+        <input id="newId" type="text" maxlength="10">
+      </div>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+      <input id="outFile" type="text" maxlength="16">
+    </div>
+
+    <label class="check">
+      <input id="forceFlags" type="checkbox" checked>
+      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR
+    </label>
+
+    <button id="patchBtn" class="primary">Download Patched .ZD2</button>
+    <div id="patchStatus" class="status hidden"></div>
+  </div>
+
+  <div class="card note">
+    <strong>Hardware test status:</strong> Verified on a real Zoom G1X FOUR with <code>RACKCOMP.ZD2</code> bound to <code>VOL</code> (parameter slot 4 of 4, range 0–100). Other parameter slots (1–3), non-volume parameters (<code>Mix</code>, <code>Gain</code>, <code>Rate</code>), and other X-series pedals haven't been hardware-tested yet—always keep a backup of your pedal before installing.<br><br>
+    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (Google) for binary inspection and code, and hardware-tested by Roberto Aimi. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a> and <a href="https://github.com/Comet-Flower-Labs/comet-flower-updater/blob/master/FORMAT.md" target="_blank" rel="noopener">Comet Flower Labs' FORMAT.md</a>. No Zoom binaries are hosted or distributed here.
+  </div>
+</div>
+
+<script>
+const G1X_HEADER_FLAGS = new Uint8Array([
+  0x07,0x00,0x00,0x00, 0x01,0x00,0x01,0x00,
+  0x00,0x00,0x00,0x00, 0x80,0x00,0x00,0x00,
+  0x00,0x00,0x00,0x00
+]);
+
+const CRC32_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+  CRC32_TABLE[i] = c >>> 0;
+}
+
+function crc32(bytes, start, end) {
+  let crc = 0xFFFFFFFF;
+  for (let i = start; i < end; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+const dec = new TextDecoder("utf-8", { fatal: false });
+const enc = new TextEncoder();
+
+function readU32(bytes, off) {
+  return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
+}
+
+function writeU32(bytes, off, val) {
+  bytes[off] = val & 0xFF;
+  bytes[off + 1] = (val >>> 8) & 0xFF;
+  bytes[off + 2] = (val >>> 16) & 0xFF;
+  bytes[off + 3] = (val >>> 24) & 0xFF;
+}
+
+function findBytes(haystack, needle, start = 0) {
+  outer: for (let i = start; i <= haystack.length - needle.length; i++) {
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function readCString(bytes, start, maxLen) {
+  let end = start;
+  const limit = Math.min(bytes.length, start + maxLen);
+  while (end < limit && bytes[end] !== 0) end++;
+  return dec.decode(bytes.subarray(start, end));
+}
+
+function writePaddedAscii(bytes, start, len, str) {
+  for (let i = 0; i < len; i++) bytes[start + i] = 0;
+  for (let i = 0; i < Math.min(len - 1, str.length); i++) {
+    bytes[start + i] = str.charCodeAt(i) & 0x7F;
+  }
+}
+
+function parsePrmeNames(bytes) {
+  const idx = findBytes(bytes, enc.encode("PRME"));
+  if (idx === -1) throw new Error("PRME chunk not found in this file.");
+  const size = readU32(bytes, idx + 4);
+  const raw = readCString(bytes, idx + 8, size);
+  const parsed = JSON.parse(raw);
+  const names = (parsed.Parameters || []).map(p => p.name || "");
+  if (!names.length) throw new Error("No parameters found in PRME metadata.");
+  return names;
+}
+
+function findElfParamTable(bytes, paramNames) {
+  const elfStart = findBytes(bytes, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
+  if (elfStart === -1) throw new Error("Embedded ELF binary not found.");
+  const key0 = new Uint8Array([...enc.encode(paramNames[0]), 0]);
+  let pos = elfStart;
+  while (true) {
+    const hit = findBytes(bytes, key0, pos);
+    if (hit === -1) throw new Error("Could not locate 56-byte ELF parameter table.");
+    if (hit + 56 * paramNames.length <= bytes.length) {
+      let ok = true;
+      for (let i = 0; i < paramNames.length; i++) {
+        if (readCString(bytes, hit + i * 56, 12) !== paramNames[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return { elfStart, tableOff: hit };
+    }
+    pos = hit + 1;
+  }
+}
+
+function patchPrmJson(bytes, tag, targetIdx) {
+  const idx = findBytes(bytes, enc.encode(tag));
+  if (idx === -1) return;
+  const size = readU32(bytes, idx + 4);
+  const text = dec.decode(bytes.subarray(idx + 8, idx + 8 + size));
+  const re = /"pedal"\s*:\s*(true|false)/g;
+  const matches = [];
+  let m;
+  while ((m = re.exec(text)) !== null) matches.push(m);
+  if (targetIdx >= matches.length) return;
+
+  const chars = Array.from(text);
+  matches.forEach((match, i) => {
+    const valStart = match.index + match[0].length - match[1].length;
+    const spanLen = match[1].length;
+    const repl = (i === targetIdx ? "true" : "false").padEnd(spanLen, " ").slice(0, spanLen);
+    for (let k = 0; k < spanLen; k++) chars[valStart + k] = repl[k];
+  });
+  const encoded = enc.encode(chars.join(""));
+  if (encoded.length === size) bytes.set(encoded, idx + 8);
+}
+
+let loaded = null;
+
+function handleFile(file) {
+  const errEl = document.getElementById("loadError");
+  const edEl = document.getElementById("editor");
+  const stEl = document.getElementById("patchStatus");
+  errEl.classList.add("hidden");
+  stEl.classList.add("hidden");
+
+  file.arrayBuffer().then(buf => {
+    try {
+      const raw = new Uint8Array(buf);
+      if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
+        throw new Error("Not a valid .ZD2 (ZDLF) file.");
+      }
+      const origId = readU32(raw, 0x60);
+      const origName = readCString(raw, 0x64, 11);
+      const origGroup = readCString(raw, 0x6F, 11);
+      const paramNames = parsePrmeNames(raw);
+      const { elfStart, tableOff } = findElfParamTable(raw, paramNames);
+
+      loaded = { raw, fileName: file.name, origId, origName, origGroup, paramNames, elfStart, tableOff };
+
+      document.getElementById("meta").innerHTML =
+        `<span>File: <b>${file.name}</b></span>` +
+        `<span>Size: <b>${raw.length} B</b></span>` +
+        `<span>Name: <b>${origName}</b></span>` +
+        `<span>Group: <b>${origGroup}</b></span>` +
+        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>`;
+
+      const listEl = document.getElementById("paramList");
+      listEl.innerHTML = "";
+      let defaultPick = paramNames.findIndex(n => n.toUpperCase() === "VOL");
+      if (defaultPick === -1) defaultPick = 0;
+
+      paramNames.forEach((name, i) => {
+        const recOff = tableOff + i * 56;
+        const maxVal = readU32(raw, recOff + 12);
+        const defVal = readU32(raw, recOff + 16);
+        const flags = raw[recOff + 0x30];
+        const row = document.createElement("label");
+        row.className = "param-row";
+        row.innerHTML =
+          `<input type="radio" name="targetParam" value="${i}" ${i === defaultPick ? "checked" : ""}>` +
+          `<span class="param-name">${name}</span>` +
+          `<span class="param-info">slot ${i + 1} · 0–${maxVal} · def ${defVal} · flags 0x${flags.toString(16).padStart(2, "0")}</span>` +
+          ((flags & 0x40) ? `<span class="badge">PEDAL</span>` : "");
+        listEl.appendChild(row);
+      });
+
+      const sugName = `PDL ${origName}`.slice(0, 10).trim();
+      const sugId = (0x0B000100 | (origId & 0xFF)) >>> 0;
+      const baseStem = file.name.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
+      const sugFile = (`PDL_${baseStem}`).slice(0, 8).toUpperCase() + ".ZD2";
+
+      document.getElementById("displayName").value = sugName;
+      document.getElementById("newId").value = "0x" + sugId.toString(16).padStart(8, "0");
+      document.getElementById("outFile").value = sugFile;
+
+      edEl.classList.remove("hidden");
+    } catch (e) {
+      edEl.classList.add("hidden");
+      errEl.textContent = e.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+}
+
+document.getElementById("patchBtn").addEventListener("click", () => {
+  const stEl = document.getElementById("patchStatus");
+  if (!loaded) return;
+  try {
+    const picked = document.querySelector('input[name="targetParam"]:checked');
+    if (!picked) throw new Error("Select a parameter to bind.");
+    const targetIdx = parseInt(picked.value, 10);
+    const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
+    if (!displayName) throw new Error("Display name cannot be empty.");
+
+    const idText = document.getElementById("newId").value.trim();
+    const newId = parseInt(idText, 16) >>> 0;
+    if (Number.isNaN(newId) || (newId >>> 24) !== 0x0B) {
+      throw new Error("Effect ID must be in group 0x0b (e.g. 0x0b0001f0).");
+    }
+    if (((newId >>> 16) & 0xFF) !== 0) {
+      throw new Error("Byte 2 of Effect ID must be 0x00 for G1X FOUR visibility.");
+    }
+
+    const outFile = document.getElementById("outFile").value.trim() || "PDL_FX.ZD2";
+    const out = new Uint8Array(loaded.raw);
+
+    if (document.getElementById("forceFlags").checked) {
+      out.set(G1X_HEADER_FLAGS, 0x0C);
+    }
+
+    out[0x5F] = 0x0B;
+    writeU32(out, 0x60, newId);
+    writePaddedAscii(out, 0x64, 11, displayName);
+    writePaddedAscii(out, 0x6F, 11, "PEDAL");
+
+    const infoIdx = findBytes(out, enc.encode("INFO"));
+    if (infoIdx === -1) throw new Error("INFO chunk not found.");
+    const tagBytes = new Uint8Array(12);
+    enc.encode("PDLPEDAL").forEach((b, i) => tagBytes[i] = b);
+    out.set(tagBytes, infoIdx + 12);
+
+    for (let i = 0; i < loaded.paramNames.length; i++) {
+      const flagOff = loaded.tableOff + i * 56 + 0x30;
+      if (i === targetIdx) out[flagOff] |= 0x40;
+      else out[flagOff] &= ~0x40;
+    }
+
+    const needle = new Uint8Array(16);
+    for (let i = 0; i < Math.min(12, loaded.origName.length); i++) needle[i] = loaded.origName.charCodeAt(i) & 0x7F;
+    needle.fill(0xFF, 12, 16);
+    const nameHit = findBytes(out, needle, loaded.elfStart);
+    if (nameHit !== -1) writePaddedAscii(out, nameHit, 12, displayName);
+
+    patchPrmJson(out, "PRME", targetIdx);
+    patchPrmJson(out, "PRMJ", targetIdx);
+
+    const newCrc = (crc32(out, 12, out.length - 16) ^ 0xFFFFFFFF) >>> 0;
+    writeU32(out, 8, newCrc);
+
+    const blob = new Blob([out], { type: "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = outFile;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+
+    stEl.className = "status ok";
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · id=0x${newId.toString(16).padStart(8, "0")} · pedal=${loaded.paramNames[targetIdx]} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
+    stEl.classList.remove("hidden");
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+    stEl.classList.remove("hidden");
+  }
+});
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+["dragenter", "dragover"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
+);
+drop.addEventListener("drop", e => {
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>
