@@ -158,7 +158,7 @@ print(json.dumps(out))`;
 });
 
 test("all three pages load the same zoom_midi.js version", () => {
-  const versions = ["index.html", "port.html", "loader.html"].map(f =>
+  const versions = ["pedalize.html", "port.html", "loader.html"].map(f =>
     /zoom_midi\.js\?v=(\w+)/.exec(fs.readFileSync(path.join(ROOT, f), "utf8"))[1]);
   assert.equal(new Set(versions).size, 1);
 });
