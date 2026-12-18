@@ -85,7 +85,10 @@ An effect can have more than one of these set. I checked the stock files for the
 
 ## Effect IDs
 
-Two effects with the same ID break the pedal's effect list. Categories show only "Missing effect / Not found" and "Bypass". Removing the newer effect and power-cycling fixes it (tested on the G1X FOUR).
+Give every effect its own ID. What happens when two share one depends on the pedal:
+
+- **G1X FOUR:** the effect list breaks. Categories show only "Missing effect / Not found" and "Bypass". Removing the newer effect and power-cycling fixes it (tested).
+- **MS-50G+:** the list still works, but one effect is hidden. With `LMT1176` and `GLAMCOMP` both on `0x01000060`, the pedal showed `LMT1176` twice and no `GLAMCOMP` (seen with one pair).
 
 ## Checksum
 
