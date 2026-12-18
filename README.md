@@ -77,7 +77,7 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are flagged with a warning on MS+ targets.
-  - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app.
+  - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**
   - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
