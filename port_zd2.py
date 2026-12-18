@@ -48,6 +48,61 @@ GROUP_ALIASES: dict[str, int] = {
     "agmodel": 0x14, "agm": 0x14, "ag": 0x14,
 }
 
+# Stock files that Zoom shipped with a checksum that doesn't match: name -> (size, CRC32 of the whole file).
+# Same list in zoom_midi.js and pedalize_zd2.py.
+KNOWN_ZOOM_FILES: dict[str, tuple[int, int]] = {
+    "CHRM_WAH.ZD2": (26525, 0x55aef39c),
+    "OPTCOMP.ZD2": (14380, 0xabae4af4),
+    "BG_GRID.ZD2": (20196, 0xd0c45628),
+    "FDMA2X12.ZD2": (33390, 0x8a60d401),
+    "MK1_1X12.ZD2": (34453, 0x07850e45),
+    "MS4X12GB.ZD2": (33650, 0x55e1b685),
+    "DUO_PHA.ZD2": (21071, 0xf78196d5),
+    "STBGEQ1U.ZD2": (19738, 0x3f1ea3d8),
+    "BASS_BB.ZD2": (17092, 0x13aebc89),
+    "OUT_VP.ZD2": (4944, 0x81fa5f64),
+}
+
+
+def zd2_blocks_complete(raw: bytes) -> bool:
+    """Tagged blocks (4-byte tag, 4-byte length, data) run from 0x80 to the 16-byte trailer."""
+    end = len(raw) - 16
+    off = 0x80
+    while off + 8 <= end:
+        if any(c < 0x21 or c > 0x7E for c in raw[off : off + 4]):
+            return False
+        off += 8 + struct.unpack_from("<I", raw, off + 4)[0]
+    return off == end and end > 0x80
+
+
+def check_zd2(raw: bytes, path: str) -> str:
+    """Return "ok", or "known" for a stock file listed above. Raise if the file is damaged or built wrong."""
+    name = os.path.basename(path)
+    if len(raw) < 0x80 or raw[:4] != b"ZDLF":
+        raise ValueError("Not a valid .ZD2 (ZDLF) file")
+    header, stored = struct.unpack_from("<2I", raw, 4)
+    if header != 120:
+        raise ValueError(f"{name}: the header length at 0x04 is {header}, not 120. The file is damaged or built wrong.")
+    if not zd2_blocks_complete(raw):
+        raise ValueError(f"{name}: the data blocks don't end 16 bytes before the end of the file. "
+                         "The file is cut short, damaged or built wrong.")
+    expected = zlib.crc32(raw[12:-16]) ^ 0xFFFFFFFF
+    if stored == expected:
+        return "ok"
+    if KNOWN_ZOOM_FILES.get(name.upper()) == (len(raw), zlib.crc32(raw)):
+        return "known"
+    raise ValueError(f"{name}: the checksum at 0x08 is 0x{stored:08x}, but the contents give 0x{expected:08x}. "
+                     "The file is damaged, or was edited without updating the checksum. "
+                     "If it is an unmodified Zoom file, please open an issue on GitHub.")
+
+
+def check_source(raw: bytes, path: str) -> None:
+    """The output always gets a valid checksum, so say so when the source didn't have one."""
+    if check_zd2(raw, path) == "known":
+        print(f"Note: {os.path.basename(path)} is a known Zoom file whose checksum doesn't match. "
+              "The new file gets a valid one.", file=sys.stderr)
+
+
 # Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora)
 TARGETS: dict[str, dict] = {
     "g1xfour": {
@@ -491,8 +546,7 @@ def main() -> None:
     with open(args.input, "rb") as f:
         raw = f.read()
 
-    if len(raw) < 0x80 or raw[:4] != b"ZDLF":
-        sys.exit("Error: Not a valid .ZD2 (ZDLF) file")
+    check_source(raw, args.input)
 
     flst_ids: dict[int, str] = {}
     if args.flst:

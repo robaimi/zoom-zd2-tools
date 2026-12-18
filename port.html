@@ -367,12 +367,12 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218g"></script>
+<script src="zoom_midi.js?v=20261218j"></script>
 <script>
 const {
   crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
   USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
-  checkDisplayName, clickOnKey,
+  checkDisplayName, clickOnKey, checkZd2,
   TARGETS, describeZd2Compatibility, isAlreadyCompatible,
 } = ZoomMidi;
 
@@ -703,6 +703,7 @@ function handleBytes(raw, fileName) {
       if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
         throw new Error("Not a valid .ZD2 (ZDLF) file.");
       }
+      const checksum = checkZd2(raw, fileName);
       const origGroup = raw[0x5F];
       const origId = readU32(raw, 0x60);
       const origName = readCString(raw, 0x64, 11);
@@ -710,7 +711,7 @@ function handleBytes(raw, fileName) {
       const elfStart = findBytes(raw, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
       const compat = describeZd2Compatibility(raw);
 
-      loaded = { raw, fileName, origGroup, origId, origName, origGroupName, elfStart, compat };
+      loaded = { raw, fileName, origGroup, origId, origName, origGroupName, elfStart, compat, checksum };
       userEditedId = false;
 
       document.getElementById("meta").innerHTML =
@@ -719,7 +720,8 @@ function handleBytes(raw, fileName) {
         `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
         `<span>Group: <b>${escapeHtml(origGroupName)} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
         `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
-        `<span>Built for: <b>${compat.summary}</b></span>`;
+        `<span>Built for: <b>${compat.summary}</b></span>` +
+        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "");
 
       const targetKey = targetPedalSel.value;
       populateGroups(targetKey, defaultTargetGroup(origGroup, targetKey));

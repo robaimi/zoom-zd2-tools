@@ -331,17 +331,60 @@
     }
   }
 
+  // Stock files that Zoom shipped with a checksum that doesn't match: name -> [size, CRC32 of the whole file].
+  // Same list in pedalize_zd2.py and port_zd2.py.
+  const KNOWN_ZOOM_FILES = {
+    "CHRM_WAH.ZD2": [26525, 0x55aef39c],
+    "OPTCOMP.ZD2": [14380, 0xabae4af4],
+    "BG_GRID.ZD2": [20196, 0xd0c45628],
+    "FDMA2X12.ZD2": [33390, 0x8a60d401],
+    "MK1_1X12.ZD2": [34453, 0x07850e45],
+    "MS4X12GB.ZD2": [33650, 0x55e1b685],
+    "DUO_PHA.ZD2": [21071, 0xf78196d5],
+    "STBGEQ1U.ZD2": [19738, 0x3f1ea3d8],
+    "BASS_BB.ZD2": [17092, 0x13aebc89],
+    "OUT_VP.ZD2": [4944, 0x81fa5f64],
+  };
+
+  // Tagged blocks (4-byte tag, 4-byte length, data) run from 0x80 to the 16-byte trailer.
+  function zd2BlocksComplete(bytes) {
+    const end = bytes.length - 16;
+    let off = 0x80;
+    while (off + 8 <= end) {
+      if (bytes.subarray(off, off + 4).some(c => c < 0x21 || c > 0x7E)) return false;
+      off += 8 + readU32(bytes, off + 4);
+    }
+    return off === end && end > 0x80;
+  }
+
+  // Returns "ok", or "known" for a stock file listed above. Throws if the file is damaged or built wrong.
+  function checkZd2(bytes, fileName) {
+    const header = readU32(bytes, 4);
+    if (header !== 120) {
+      throw new Error(`${fileName}: the header length at 0x04 is ${header}, not 120. The file is damaged or built wrong.`);
+    }
+    if (!zd2BlocksComplete(bytes)) {
+      throw new Error(`${fileName}: the data blocks don't end 16 bytes before the end of the file. The file is cut short, damaged or built wrong.`);
+    }
+    const stored = readU32(bytes, 8);
+    const expected = (crc32(bytes, 12, bytes.length - 16) ^ 0xFFFFFFFF) >>> 0;
+    if (stored === expected) return "ok";
+    const key = fileName.toUpperCase();
+    const known = Object.hasOwn(KNOWN_ZOOM_FILES, key) && KNOWN_ZOOM_FILES[key];
+    if (known && known[0] === bytes.length && known[1] === crc32(bytes)) return "known";
+    throw new Error(`${fileName}: the checksum at 0x08 is ${hexId(stored)}, but the contents give ${hexId(expected)}. The file is damaged, or was edited without updating the checksum. If it is an unmodified Zoom file, please open an issue on GitHub.`);
+  }
+
   function parseZd2Meta(bytes, fileName) {
     if (bytes.length < 0x80 || readCString(bytes, 0, 4) !== "ZDLF") {
       throw new Error(`${fileName}: not a valid .ZD2 (ZDLF) file.`);
     }
-    const storedCrc = readU32(bytes, 8);
-    const calcCrc = (crc32(bytes, 12, bytes.length - 16) ^ 0xFFFFFFFF) >>> 0;
+    const checksum = checkZd2(bytes, fileName);
     const version = readCString(bytes, 0x59, 4) || "1.00";
     const group = bytes[0x5F];
     const id = readU32(bytes, 0x60);
     const displayName = readCString(bytes, 0x64, 11);
-    return { fileName, bytes, version, group, id, displayName, crcOk: storedCrc === calcCrc, storedCrc };
+    return { fileName, bytes, version, group, id, displayName, checksum };
   }
 
   function rewriteZd2Id(bytes, newId) {
@@ -1177,7 +1220,8 @@
    * 2. Downloads live FLST_SEQ.ZT2, disk usage, and file sizes.
    * 3. Checks flash headroom (accounting for replacements + companion .ZIC/.ZIR + 16 KB margin).
    * 4. Checks live Effect ID collisions (auto-renumbering if autoRenumber=true).
-   * 5. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once (always read back).
+   * 5. Asks before renumbering a known Zoom file, which replaces its checksum.
+   * 6. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once (always read back).
    */
   async function installEffectsToPedal(rawItems, opts = {}) {
     if (!rawItems || !rawItems.length) throw new Error("No .ZD2 files to install.");
@@ -1188,11 +1232,10 @@
     const onProgress = opts.onProgress || (() => {});
     const confirmFn = opts.confirmFn || ((m) => global.confirm(m));
 
-    // Validate headers & CRCs locally first
+    // Validate files locally first; parseZd2Meta() throws if one is damaged or built wrong
     const items = rawItems.map(it => {
       assertPedalFileName(it.fileName);
       const meta = parseZd2Meta(it.bytes, it.fileName);
-      if (!meta.crcOk) throw new Error(`${meta.fileName}: invalid .ZD2 CRC32 checksum.`);
       return { ...meta, zicBytes: it.zicBytes || null, zirBytes: it.zirBytes || null };
     });
 
@@ -1288,6 +1331,7 @@
           version: it.version,
           group: it.group,
           displayName: it.displayName,
+          checksum: it.checksum,
           bytes: finalBytes,
           id: finalId,
           renumberedFrom,
@@ -1298,6 +1342,15 @@
           zirName: it.zirName,
           zirBytes: it.zirBytes,
         });
+      }
+
+      // Renumbering writes a new checksum. Never do that silently to a known file whose own doesn't match.
+      const rewritten = plan.filter(p => p.checksum === "known" && p.renumberedFrom !== null);
+      if (rewritten.length) {
+        const list = rewritten.map(p => `${p.fileName}: ${hexId(p.renumberedFrom)} to ${hexId(p.id)}`).join("\n");
+        if (!(await confirmFn(`Effect ID already in use, so these known Zoom files would be changed:\n${list}\n\nThe copy on the pedal would get a new ID and a new, valid checksum in place of Zoom's, which doesn't match.\n\nInstall anyway?`))) {
+          throw new Error("Install cancelled. Nothing was written.");
+        }
       }
 
       // Ask before anything on the pedal is overwritten
@@ -1395,6 +1448,8 @@
     flstEntries,
     flstAddEffect,
     flstRemoveEffect,
+    KNOWN_ZOOM_FILES,
+    checkZd2,
     parseZd2Meta,
     rewriteZd2Id,
     pickFreeId,
