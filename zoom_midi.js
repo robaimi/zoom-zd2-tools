@@ -263,6 +263,19 @@
     return out;
   }
 
+  // Drop entries from a validated index. Every other record keeps its exact bytes; the end is zero-filled.
+  function flstOmit(bytes, names) {
+    const drop = new Set(names.map(n => n.toUpperCase()));
+    const out = new Uint8Array(bytes.length);
+    let to = 0;
+    for (let off = 0; off < bytes.length; off += 26) {
+      if (off >= 78 && drop.has(readCString(bytes, off, 12).toUpperCase())) continue;
+      out.set(bytes.subarray(off, off + 26), to);
+      to += 26;
+    }
+    return out;
+  }
+
   function flstEntries(parsed) {
     if (!parsed) return [];
     const rows = [];
@@ -975,12 +988,15 @@
   /**
    * Write a saved FLST_SEQ.ZT2 back to the connected pedal, byte for byte.
    * Works when the pedal's own index is missing or damaged, so it never depends on reading it.
-   * Refuses if the backup marks effects as installed that are not on the pedal.
+   * Refuses if the backup marks effects as installed that are not on the pedal. Exception: when the
+   * pedal's index is unreadable, nothing can be installed or uninstalled to fix that, so it offers to
+   * leave those entries out. The filename must name this model, because the refusal is also what
+   * catches a backup from another model.
    */
   async function restoreFlstToPedal(fileName, bytes, opts = {}) {
     const onStatus = opts.onStatus || (() => {});
     const confirmFn = opts.confirmFn || ((m) => global.confirm(m));
-    const backup = validateFlst(bytes);
+    let backup = validateFlst(bytes);
     const fileKey = flstBackupModelKey(fileName);
 
     onStatus("Connecting to pedal...");
@@ -1007,13 +1023,21 @@
 
       onStatus("Checking the backup against the files on the pedal...");
       const sizes = live ? live.sizes : await client.fileList();
-      const entries = flstEntries(backup);
-      const installed = entries.filter(e => e.installed);
+      let installed = flstEntries(backup).filter(e => e.installed);
       const missing = installed.filter(e => !sizes.has(e.effect.toUpperCase())).map(e => e.effect);
       if (missing.length) {
-        throw new Error(
-          `This backup lists ${missing.length} installed effect${missing.length === 1 ? "" : "s"} that ${missing.length === 1 ? "is" : "are"} not on the pedal: ${missing.join(", ")}. Nothing was written.`
-        );
+        const canOmit = !current && fileKey && fileKey === knownKey && missing.length < installed.length;
+        if (!canOmit) {
+          const hint = !current && !(fileKey && fileKey === knownKey)
+            ? " The pedal's index is unreadable, but effects can only be left out of a backup whose filename names this model."
+            : "";
+          throw new Error(
+            `This backup lists ${missing.length} installed effect${missing.length === 1 ? "" : "s"} that ${missing.length === 1 ? "is" : "are"} not on the pedal: ${missing.join(", ")}. Nothing was written.${hint}`
+          );
+        }
+        bytes = flstOmit(bytes, missing);
+        backup = validateFlst(bytes);
+        installed = flstEntries(backup).filter(e => e.installed);
       }
 
       const before = new Map((current ? flstEntries(current) : [])
@@ -1039,6 +1063,9 @@
         if (changed.length) msg.push(`Effect ID changed (${changed.length}):\n${listNames(changed)}`);
         if (!added.length && !removed.length && !changed.length) msg.push("The installed effects are the same as in the current index.");
       }
+      if (missing.length) {
+        msg.push(`WARNING: not on the pedal, so left out of the restored index (${missing.length}):\n${listNames(missing, 40)}\nIf these should be on the pedal, cancel, reconnect it and try again.`);
+      }
       if (unlisted.length) {
         msg.push(`WARNING: on the pedal but not installed according to this backup (${unlisted.length}):\n${listNames(unlisted)}\nThe files stay on the pedal. Install them again to list them.`);
       }
@@ -1059,6 +1086,7 @@
         removed,
         changed,
         unlisted,
+        omitted: missing,
         currentReadable: Boolean(current),
         backupName,
         flstRaw: bytes,

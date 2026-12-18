@@ -38,6 +38,7 @@ In `loader.html`, click **Restore Backup…** and choose a saved `.ZT2` file. Th
 - The file is checked before connecting. A damaged file is rejected.
 - Nothing is written until you confirm. The prompt lists effects added to and removed from the index, and `.ZD2` files on the pedal that the backup does not list as installed. If the current index cannot be read, it says so.
 - A backup that lists effects missing from the pedal is refused, and the missing effects are named. Restore writes the index only. It does not put effect files back.
+- Exception: if the pedal's index is missing or damaged, restore offers to leave the missing effects out, and names them. The backup's filename must name the connected model. Reinstall those effects afterward if you want them back.
 - A backup whose filename names a different model is refused. Backups saved as plain `FLST_SEQ.ZT2` do not name a model, so the prompt warns you. Restore them only to the pedal they came from.
 
 If categories on the pedal show only *"Missing effect / Not found"* and *"Bypass"*, two effects share an ID. Uninstall the `.ZD2` you just added and power-cycle the pedal.

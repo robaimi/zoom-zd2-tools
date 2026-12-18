@@ -41,7 +41,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 
 ## Pedal Write Rules
 
-- Never write a `FLST_SEQ.ZT2` built from cached data. Read it with `readLiveFlst()` (rejects incomplete reads) in the same session as the write. The one exception is `restoreFlstToPedal()`, which writes a user-chosen backup unchanged: it must pass `validateFlst()`, every effect it marks installed must be in `fileList()`, and the user must confirm. It must keep working when `readLiveFlst()` fails.
+- Never write a `FLST_SEQ.ZT2` built from cached data. Read it with `readLiveFlst()` (rejects incomplete reads) in the same session as the write. The one exception is `restoreFlstToPedal()`, which writes a user-chosen backup unchanged: it must pass `validateFlst()`, every effect it marks installed must be in `fileList()`, and the user must confirm. Only when the live index is unreadable and the backup's filename names the connected model may it leave missing effects out (`flstOmit()`), and the prompt must name them. It must keep working when `readLiveFlst()` fails.
 - Write the index only with `writeFlstVerified()` (reads back, retries once).
 - `.ZD2` names sent to a pedal must pass `assertPedalFileName()`; the index filename field is 12 bytes.
 - A filename may appear in only one category of the index.

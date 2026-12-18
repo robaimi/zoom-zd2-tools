@@ -101,13 +101,59 @@ test("a failed download closes the file on the pedal", async () => {
 });
 
 test("restore refuses a backup whose effects are not on the pedal and names them", async () => {
-  for (const damage of [false, true]) {
-    const p = makePedal([A]).connect();
-    if (damage) p.files.delete(FLST);
-    const r = await restore(makeIndex([A, B, C]));
-    assert.match(r.error.message, /2 installed effects that are not on the pedal: OTHER\.ZD2, DELAY1\.ZD2\. Nothing was written/);
-    assert.deepEqual([r.prompts, r.saved, p.writes], [[], [], []]);
+  const p = makePedal([A]).connect();
+  const r = await restore(makeIndex([A, B, C]));
+  assert.match(r.error.message, /2 installed effects that are not on the pedal: OTHER\.ZD2, DELAY1\.ZD2\. Nothing was written\.$/);
+  assert.deepEqual([r.prompts, r.saved, p.writes], [[], [], []]);
+});
+
+test("with an unreadable index, missing effects are named and left out", async () => {
+  const marked = edit(makeIndex([A, B, C]), b => { b[FIRST + REC + 24] = 0x5A; }); // byte the parser ignores
+  const expected = edit(makeIndex([A, C]), b => { b[FIRST + REC + 24] = 0x5A; });
+  for (const yes of [false, true]) {
+    const p = makePedal([A, C]).connect();
+    p.files.delete(FLST);
+    const r = await restore(marked, { yes });
+    assert.match(r.prompts[0], /\(2 installed effects\)/);
+    assert.match(r.prompts[0], /left out of the restored index \(1\):\nOTHER\.ZD2/);
+    if (!yes) {
+      assert.match(r.error.message, /Nothing was written/);
+      assert.deepEqual(p.writes, []);
+      continue;
+    }
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.result.omitted, [B[0]]);
+    assert.deepEqual(p.files.get(FLST), expected); // other records keep their exact bytes
   }
+});
+
+test("effects are not left out when the model is unconfirmed or nothing would remain", async () => {
+  const cases = [
+    [[A], 0x0D, "FLST_SEQ.ZT2", /filename names this model/],
+    [[A], 0x7F, G1X, /filename names this model/],
+    [[C], 0x0D, G1X, /AG_PUSL\.ZD2, OTHER\.ZD2\. Nothing was written\.$/],
+  ];
+  for (const [onPedal, model, name, why] of cases) {
+    const p = makePedal(onPedal, model).connect();
+    p.files.delete(FLST);
+    const r = await restore(makeIndex([A, B]), { name });
+    assert.match(r.error.message, why);
+    assert.deepEqual([r.prompts, p.writes], [[], []]);
+  }
+});
+
+test("a failed uninstall can be recovered, and the effect installed again", async () => {
+  const p = makePedal([A, ["GONE.ZD2", 0x07000888]]).connect();
+  const saved = [];
+  p.corrupt = FLST;
+  await assert.rejects(Z.uninstallEffectFromPedal("GONE.ZD2", { backupFn: (raw, name) => saved.push({ raw, name }) }), /could not be verified/);
+  p.corrupt = null;
+  assert.equal(p.files.has("GONE.ZD2"), false);
+  const r = await restore(saved[0].raw, { name: saved[0].name });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.result.omitted, ["GONE.ZD2"]);
+  await Z.installEffectsToPedal([{ fileName: "GONE.ZD2", bytes: fakeZd2(0x07000888) }], { confirmFn: () => true, backupFn: () => {} });
+  assert.deepEqual(p.index().map(e => e.effect).sort(), ["AG_PUSL.ZD2", "GONE.ZD2"]);
 });
 
 test("effects the backup marks as not installed need no file, and are flagged if one is there", async () => {

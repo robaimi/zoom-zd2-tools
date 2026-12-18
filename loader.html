@@ -345,7 +345,7 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218b"></script>
+<script src="zoom_midi.js?v=20261218c"></script>
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
@@ -738,7 +738,7 @@ async function restoreFlstFromFile(file) {
     cachedFlstParsed = flstParsed;
     fileSizes = res.fileSizes;
     renderEffectsTable();
-    setConnMsg(`Restored FLST_SEQ.ZT2 from ${file.name} and verified it.${res.backupName ? `\nPrevious index saved as ${res.backupName}` : ""}`, "ok");
+    setConnMsg(`Restored FLST_SEQ.ZT2 from ${file.name} and verified it.${res.omitted.length ? `\nLeft out (not on the pedal): ${res.omitted.join(", ")}` : ""}${res.backupName ? `\nPrevious index saved as ${res.backupName}` : ""}`, "ok");
   } catch (e) {
     setConnMsg(`Restore error: ${e.message}`, "err");
   } finally {
