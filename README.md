@@ -25,7 +25,7 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
 
 ## Installing the Patched `.ZD2`
 
-Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal** button, the built-in **Effect Loader / Downloader (`loader.html`)**, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2), or Zoom Effect Manager. On FOUR / n-series pedals, **power-cycle the pedal** afterward so it indexes the new effect (MS-50G+ picks up changes without a power-cycle). Always back up your pedal first.
+Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal** button, the built-in **Effect Loader / Downloader (`loader.html`)**, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2), or Zoom Effect Manager. Changes apply automatically when the pedal exits USB PC mode (power-cycle if a new effect doesn't appear). Always back up your pedal first.
 
 - **Effect IDs:** When using **Install to Pedal**, the tool reads your pedal's live `FLST_SEQ.ZT2` and auto-renumbers on collision. For offline downloads, both tools auto-pick a deterministic ID from a safe custom range (`0x<grp>001000`–`0x<grp>007fff`), and you can expand the **Effect ID (for saving offline)** section to drag-and-drop a destination `FLST_SEQ.ZT2` file (or pass `--flst FLST_SEQ.ZT2` to the CLIs).
 - **If an Effect ID ever collides:** Selecting a category on the pedal will show only *"Missing effect / Not found"* and *"Bypass"*. Your pedal isn't harmed — simply uninstall the `.ZD2` you just added (`zoomzt2.py -U <FILE.ZD2>` or via Zoom Effect Manager) and power-cycle the pedal to restore all effects.

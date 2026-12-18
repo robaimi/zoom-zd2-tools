@@ -309,7 +309,7 @@
     <div class="row" style="margin-bottom:0.75rem;">
       <strong id="effectsTitle">Installed Effects</strong>
       <div class="spacer"></div>
-      <span style="font-size:0.78rem;color:var(--muted);">Power-cycle your pedal after installing or uninstalling effects.</span>
+      <span style="font-size:0.78rem;color:var(--muted);">Changes apply when USB PC mode exits (power-cycle if an effect doesn't appear).</span>
     </div>
     <div class="filter-bar">
       <input id="searchFx" type="text" placeholder="Filter by filename or ID...">
@@ -337,7 +337,7 @@
   </div>
 
   <div class="card note">
-    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). On MS-50G+ / MS-60B+ / MS-70CDR+ pedals, matching <code>.ZIC</code> icons are uploaded automatically (custom <code>.ZIC</code>/<code>.ZIR</code> if dropped, otherwise a generated labeled icon) and downloaded or removed alongside <code>.ZD2</code>. After installing or uninstalling, <strong>power-cycle your pedal</strong> so it re-indexes the effect list.<br><br>
+    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). On MS-50G+ / MS-60B+ / MS-70CDR+ pedals, matching <code>.ZIC</code> icons are uploaded automatically (custom <code>.ZIC</code>/<code>.ZIR</code> if dropped, otherwise a generated labeled icon) and downloaded or removed alongside <code>.ZD2</code>.<br><br>
     <strong>Credits &amp; disclosure:</strong> Protocol derived directly from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">mungewell/zoom-zt2</a>. Built with <strong>Gemini</strong>; source on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
@@ -807,8 +807,7 @@ async function uninstallEffectFromPedal(fileName) {
     cacheFlst(flstRaw);
     updateDiskPill(du);
     renderEffectsTable();
-    const rebootNote = isMsPlus() ? "" : " Power-cycle your pedal to apply.";
-    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.${rebootNote}`, "ok");
+    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.`, "ok");
   } catch (e) {
     setConnMsg(`Uninstall error: ${e.message}`, "err");
   } finally {
@@ -865,9 +864,8 @@ document.getElementById("installBtn").addEventListener("click", async () => {
     if (zirCnt) assetParts.push(`${zirCnt} .ZIR`);
     const assetNote = assetParts.length ? ` (+ ${assetParts.join(", ")})` : "";
     const names = res.installed.map(i => i.fileName).join(", ");
-    const rebootNote = (res.identity && res.identity.requiresZic) ? "" : "\nPower-cycle your pedal now!";
     upSt.className = "status ok";
-    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names})${assetNote} and updated FLST_SEQ.ZT2.${renumNote}${rebootNote}`;
+    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names})${assetNote} and updated FLST_SEQ.ZT2.${renumNote}`;
     queue = [];
     pendingCompanions.clear();
   } catch (e) {

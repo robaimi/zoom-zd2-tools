@@ -984,7 +984,7 @@ installPedalBtn.addEventListener("click", async () => {
     const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
     const verb = done.replaced ? "Replaced" : "Installed";
     stEl.className = "status ok";
-    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}. Power-cycle your pedal!`;
+    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}.`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;
