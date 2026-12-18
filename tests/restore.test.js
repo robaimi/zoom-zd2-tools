@@ -107,6 +107,34 @@ test("restore refuses a backup whose effects are not on the pedal and names them
   assert.deepEqual([r.prompts, r.saved, p.writes], [[], [], []]);
 });
 
+test("entries the current index already lists without a file are kept", async () => {
+  const p = makePedal([A, B]).connect();
+  p.files.delete(B[0]);
+  const same = makeIndex([A, B]);
+  const r = await restore(same);
+  assert.equal(r.error, undefined);
+  assert.match(r.prompts[0], /Kept in the index, although the pedal lists no file for it \(1\):\nOTHER\.ZD2/);
+  assert.deepEqual(p.files.get(FLST), same);
+  // Not covered by that: another effect with no file, or the same name with another ID.
+  for (const bad of [[A, B, C], [A, [B[0], 0x02000099]]]) {
+    p.writes = [];
+    const refused = await restore(makeIndex(bad));
+    assert.match(refused.error.message, /lists 1 installed effect that is not on the pedal/);
+    assert.deepEqual(p.writes, []);
+  }
+});
+
+test("BPM_MDL is kept without a file even when the index is unreadable", async () => {
+  const bpm = ["BPM_MDL.ZD2", 0x07000ff0];
+  const p = makePedal([A], 0x23).connect();
+  p.files.delete(FLST);
+  const r = await restore(makeIndex([A, B, bpm]), { name: MS50 });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.result.omitted, [B[0]]);
+  assert.deepEqual(r.result.fileless, [bpm[0]]);
+  assert.deepEqual(p.index().map(e => e.effect).sort(), [A[0], bpm[0]]);
+});
+
 test("with an unreadable index, missing effects are named and left out", async () => {
   const marked = edit(makeIndex([A, B, C]), b => { b[FIRST + REC + 24] = 0x5A; }); // byte the parser ignores
   const expected = edit(makeIndex([A, C]), b => { b[FIRST + REC + 24] = 0x5A; });

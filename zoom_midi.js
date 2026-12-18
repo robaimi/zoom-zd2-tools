@@ -988,6 +988,9 @@
     );
   }
 
+  // Marked installed in a working MS-50G+ index, although the pedal lists no such file.
+  const NO_FILE_EFFECTS = new Map([["BPM_MDL.ZD2", 0x07000ff0]]);
+
   function listNames(names, max = 12) {
     const shown = names.slice(0, max).join("\n");
     return names.length > max ? `${shown}\n...and ${names.length - max} more` : shown;
@@ -996,7 +999,8 @@
   /**
    * Write a saved FLST_SEQ.ZT2 back to the connected pedal, byte for byte.
    * Works when the pedal's own index is missing or damaged, so it never depends on reading it.
-   * Refuses if the backup marks effects as installed that are not on the pedal. Exception: when the
+   * Refuses if the backup marks effects as installed that are not on the pedal, unless the pedal's
+   * current index already lists them that way or they are in NO_FILE_EFFECTS. Exception: when the
    * pedal's index is unreadable, nothing can be installed or uninstalled to fix that, so it offers to
    * leave those entries out. The filename must name this model, because the refusal is also what
    * catches a backup from another model.
@@ -1032,9 +1036,17 @@
       onStatus("Checking the backup against the files on the pedal...");
       const sizes = live ? live.sizes : await client.fileList();
       let installed = flstEntries(backup).filter(e => e.installed);
-      const missing = installed.filter(e => !sizes.has(e.effect.toUpperCase())).map(e => e.effect);
+      const before = new Map((current ? flstEntries(current) : [])
+        .filter(e => e.installed).map(e => [e.effect.toUpperCase(), e]));
+      const keptWithoutFile = (e) => {
+        const name = e.effect.toUpperCase();
+        return NO_FILE_EFFECTS.get(name) === e.id || (before.has(name) && before.get(name).id === e.id);
+      };
+      const noFile = installed.filter(e => !sizes.has(e.effect.toUpperCase()));
+      const fileless = noFile.filter(keptWithoutFile).map(e => e.effect);
+      const missing = noFile.filter(e => !keptWithoutFile(e)).map(e => e.effect);
       if (missing.length) {
-        const canOmit = !current && fileKey && fileKey === knownKey && missing.length < installed.length;
+        const canOmit = !current && fileKey && fileKey === knownKey && noFile.length < installed.length;
         if (!canOmit) {
           const hint = !current && !(fileKey && fileKey === knownKey)
             ? " The pedal's index is unreadable, but effects can only be left out of a backup whose filename names this model."
@@ -1048,8 +1060,6 @@
         installed = flstEntries(backup).filter(e => e.installed);
       }
 
-      const before = new Map((current ? flstEntries(current) : [])
-        .filter(e => e.installed).map(e => [e.effect.toUpperCase(), e]));
       const after = new Map(installed.map(e => [e.effect.toUpperCase(), e]));
       const added = [...after].filter(([n]) => !before.has(n)).map(([, e]) => e.effect);
       const removed = [...before].filter(([n]) => !after.has(n)).map(([, e]) => e.effect);
@@ -1076,6 +1086,9 @@
       if (shared.length) {
         msg.push(`WARNING: effects in this backup share an Effect ID (${shared.length}):\n${listNames(shared)}\nShared IDs can hide an effect or break the effect list, depending on the pedal.`);
       }
+      if (fileless.length) {
+        msg.push(`Kept in the index, although the pedal lists no file for ${fileless.length === 1 ? "it" : "them"} (${fileless.length}):\n${listNames(fileless)}`);
+      }
       if (missing.length) {
         msg.push(`WARNING: not on the pedal, so left out of the restored index (${missing.length}):\n${listNames(missing, 40)}\nIf these should be on the pedal, cancel, reconnect it and try again.`);
       }
@@ -1100,6 +1113,7 @@
         changed,
         unlisted,
         omitted: missing,
+        fileless,
         currentReadable: Boolean(current),
         backupName,
         flstRaw: bytes,
