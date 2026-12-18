@@ -39,8 +39,16 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 2. **`PRME` vs. ELF parameter order/casing mismatches** (e.g. `DUOPHA1U`, `DUALDIGD`, `KICKFLNG`): normalize names (`strip whitespace + lowercase`) and map `PRME`/`PRMJ` indices separately from ELF table slot indices.
 3. **Re-patching existing `PEDAL`/`WAH` files (`true` -> `false`):** Replacing 4-byte `true` with 5-byte `false` grows `PRME`/`PRMJ`; always resize the chunk and update its 4-byte little-endian length header.
 
+## Pedal Write Rules
+
+- Never write a `FLST_SEQ.ZT2` built from cached data. Read it with `readLiveFlst()` (rejects incomplete reads) in the same session as the write.
+- Write the index only with `writeFlstVerified()` (reads back, retries once).
+- `.ZD2` names sent to a pedal must pass `assertPedalFileName()`; the index filename field is 12 bytes.
+- A filename may appear in only one category of the index.
+
 ## Testing & Repo Hygiene
 
+- Run `node --test tests/*.test.js` and `python3 -m unittest discover -s tests`. `tests/pedal_sim.js` models only the SysEx subset `zoom_midi.js` uses; passing is not hardware verification.
 - Verify `index.html` JS syntax and 0-byte parity against `pedalize_zd2.py` using Node or macOS JavaScriptCore (`/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`).
 - Never commit copyrighted Zoom binaries (`.ZD2`, `.ZT2`), backups, or `__pycache__/`.
 - Licensed under 0BSD (BSD Zero Clause). Code from this repo is not intended for submission to `mungewell/zoom-zt2` (respect its `ai.md`).

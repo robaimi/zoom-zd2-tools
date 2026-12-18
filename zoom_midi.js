@@ -33,6 +33,8 @@
   for (const info of Object.values(MODEL_INFO)) TARGET_LABELS[info.key] = info.label;
 
   const FLASH_HEADROOM_BYTES = 16384; // 16 KB safety margin for FLST_SEQ.ZT2 & FS overhead
+  const FLST_NAME = "FLST_SEQ.ZT2";
+  const FLST_MIN_BYTES = 8502;
   const FLST_CACHE_KEY = "zoom_zd2_flst_cache_v1";
 
   const CRC32_TABLE = new Uint32Array(256);
@@ -221,12 +223,15 @@
       origLength: parsed.origLength,
       groups: parsed.groups.map(g => ({ group: g.group, effects: g.effects.map(e => ({ ...e })) })),
     };
+    // One flash file has one Effect ID, so drop stale entries for this filename in every category.
+    for (const g of clone.groups) {
+      g.effects = g.effects.filter(e => e.effect.toUpperCase() !== fileName.toUpperCase());
+    }
     let found = clone.groups.find(g => g.group === grpId);
     if (!found) {
       found = { group: grpId, effects: [] };
       clone.groups.push(found);
     }
-    found.effects = found.effects.filter(e => e.effect.toUpperCase() !== fileName.toUpperCase());
     found.effects.push({ effect: fileName, version, installed: 1, id: id >>> 0 });
     return clone;
   }
@@ -240,6 +245,13 @@
         effects: g.effects.filter(e => e.effect.toUpperCase() !== fileName.toUpperCase()).map(e => ({ ...e })),
       })),
     };
+  }
+
+  // FLST_SEQ.ZT2 stores filenames in a 12-byte field; a longer name is cut off and no longer matches the file on flash.
+  function assertPedalFileName(name) {
+    if (!/^[\x21-\x7E]{1,8}\.ZD2$/i.test(name) || /[\\/:*?"<>|.]/.test(name.slice(0, -4))) {
+      throw new Error(`${name}: pedal filenames must be 8.3 (1-8 characters, no spaces, then .ZD2). Rename the file and try again.`);
+    }
   }
 
   function parseZd2Meta(bytes, fileName) {
@@ -665,13 +677,87 @@
     return new ZoomMidiClient(zIn, zOut);
   }
 
+  // Read the index from the connected pedal. Throws unless the whole file arrived,
+  // because callers rebuild and write back whatever this returns.
+  async function readLiveFlst(client, onProgress) {
+    if (!(await client.fileCheck(FLST_NAME))) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
+    const raw = await client.fileDownload(FLST_NAME, onProgress);
+    const sizes = await client.fileList();
+    const listed = sizes.get(FLST_NAME);
+    if (listed ? raw.length !== listed : raw.length < FLST_MIN_BYTES) {
+      throw new Error(
+        `Incomplete FLST_SEQ.ZT2 read (${raw.length} of ${listed || FLST_MIN_BYTES} B). Nothing was written. Reconnect the pedal and try again.`
+      );
+    }
+    return { raw, parsed: parseFlstZt2(raw), sizes };
+  }
+
+  // Write the index and read it back; retry once before reporting failure.
+  async function writeFlstVerified(client, bytes) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await client.fileUpload(FLST_NAME, bytes);
+        const rb = await client.fileDownload(FLST_NAME);
+        if (rb.length === bytes.length && rb.every((b, i) => b === bytes[i])) return;
+      } catch {}
+    }
+    throw new Error(
+      "FLST_SEQ.ZT2 could not be verified after writing, so the pedal's effect index may be damaged. Restore your FLST_SEQ.ZT2 backup before using the pedal."
+    );
+  }
+
+  /**
+   * Uninstall one effect using the connected pedal's live index, never a cached one.
+   * opts.expectedKey: model key of the pedal the caller's effect list came from.
+   */
+  async function uninstallEffectFromPedal(fileName, opts = {}) {
+    const onStatus = opts.onStatus || (() => {});
+    const upper = fileName.toUpperCase();
+    const client = await connectPedal();
+    return await client.withSession(async (identity) => {
+      if (opts.expectedKey && identity && identity.key !== opts.expectedKey) {
+        throw new Error(
+          `Connected pedal is ${identity.label}, but this list was read from ${TARGET_LABELS[opts.expectedKey] || opts.expectedKey}. Click Read Pedal Effects and try again.`
+        );
+      }
+      onStatus("Reading live FLST_SEQ.ZT2...");
+      const { parsed, sizes } = await readLiveFlst(client);
+      const inIndex = flstEntries(parsed).some(e => e.effect.toUpperCase() === upper);
+      if (!inIndex && !sizes.has(upper)) {
+        throw new Error(`${fileName} is not on the connected pedal. Click Read Pedal Effects to refresh the list.`);
+      }
+      const removed = [];
+      for (const name of [fileName, companionName(fileName, "ZIC"), companionName(fileName, "ZIR")]) {
+        if (!sizes.has(name.toUpperCase())) continue;
+        onStatus(`Removing ${name}...`);
+        await client.fileDelete(name);
+        sizes.delete(name.toUpperCase());
+        removed.push(name);
+      }
+      onStatus("Updating FLST_SEQ.ZT2...");
+      const flstParsed = flstRemoveEffect(parsed, fileName);
+      const flstRaw = buildFlstZt2(flstParsed);
+      await writeFlstVerified(client, flstRaw);
+      cacheFlst(flstRaw);
+      return {
+        identity,
+        portName: client.input.name,
+        removed,
+        flstRaw,
+        flstParsed,
+        fileSizes: sizes,
+        diskUsage: await client.diskUsage(),
+      };
+    });
+  }
+
   /**
    * Pre-flight verified installer for 1 or more .ZD2 files (+ optional .ZIC/.ZIR) in a single USB MIDI session:
    * 1. Identifies connected pedal via Universal Device Inquiry & validates expectedTargetKey.
    * 2. Downloads live FLST_SEQ.ZT2, disk usage, and file sizes.
    * 3. Checks flash headroom (accounting for replacements + companion .ZIC/.ZIR + 16 KB margin).
    * 4. Checks live Effect ID collisions (auto-renumbering if autoRenumber=true).
-   * 5. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once.
+   * 5. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once (always read back).
    */
   async function installEffectsToPedal(rawItems, opts = {}) {
     if (!rawItems || !rawItems.length) throw new Error("No .ZD2 files to install.");
@@ -684,6 +770,7 @@
 
     // Validate headers & CRCs locally first
     const items = rawItems.map(it => {
+      assertPedalFileName(it.fileName);
       const meta = parseZd2Meta(it.bytes, it.fileName);
       if (!meta.crcOk) throw new Error(`${meta.fileName}: invalid .ZD2 CRC32 checksum.`);
       return { ...meta, zicBytes: it.zicBytes || null, zirBytes: it.zirBytes || null };
@@ -717,12 +804,10 @@
       onStatus("Reading live FLST_SEQ.ZT2 & flash space...");
       onProgress(12);
       const du = await client.diskUsage();
-      const flstExists = await client.fileCheck("FLST_SEQ.ZT2");
-      if (!flstExists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
-      const liveRaw = await client.fileDownload("FLST_SEQ.ZT2");
-      let workingFlst = parseFlstZt2(liveRaw);
-      cacheFlst(liveRaw);
-      const sizes = await client.fileList();
+      const live = await readLiveFlst(client);
+      let workingFlst = live.parsed;
+      const sizes = live.sizes;
+      cacheFlst(live.raw);
 
       // Resolve companion .ZIC/.ZIR bytes & check flash space (net delta accounting for replacements)
       let netBytesNeeded = 0;
@@ -831,7 +916,7 @@
       onStatus("Updating FLST_SEQ.ZT2...");
       onProgress(90);
       const updatedFlstBytes = buildFlstZt2(workingFlst);
-      await client.fileUpload("FLST_SEQ.ZT2", updatedFlstBytes);
+      await writeFlstVerified(client, updatedFlstBytes);
       cacheFlst(updatedFlstBytes);
       const finalDu = await client.diskUsage();
       onProgress(100);
@@ -882,6 +967,10 @@
     loadCachedFlst,
     ZoomMidiClient,
     connectPedal,
+    assertPedalFileName,
+    readLiveFlst,
+    writeFlstVerified,
+    uninstallEffectFromPedal,
     installEffectsToPedal,
   };
 })(typeof window !== "undefined" ? window : globalThis);

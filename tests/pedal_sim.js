@@ -1,0 +1,143 @@
+// Simulated Zoom pedal: the SysEx subset zoom_midi.js uses, plus fault injection.
+// Not a model of real firmware. Contains no Zoom data.
+"use strict";
+require("../zoom_midi.js");
+const Z = globalThis.ZoomMidi;
+const HEAD = [0x52, 0x00, 0x6E, 0x60];
+const OK = [...HEAD, 4, 0, 0, 0, 0, 0];
+const b128 = (n) => [0, 1, 2, 3, 4].map(i => Math.floor(n / 128 ** i) % 128);
+
+class PedalSim {
+  constructor(files, model = 0x0D) {
+    this.files = new Map(Object.entries(files));
+    this.model = model;
+    this.writes = []; // "PUT name" / "DEL name"
+    this.truncate = null; // filename whose reads stop after 512 bytes
+    this.corrupt = null; // filename whose writes get a flipped bit
+    this.corruptTimes = Infinity;
+    const self = this;
+    this.output = { name: "ZOOM SIM", open() {}, close() {}, send: (m) => self.receive(m) };
+    this.input = {
+      name: "ZOOM SIM", open() {}, close() {},
+      addEventListener(_t, f) { self.listener = f; },
+      removeEventListener() { self.listener = null; },
+    };
+  }
+
+  connect() {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        requestMIDIAccess: async () => ({
+          inputs: new Map([["i", this.input]]), outputs: new Map([["o", this.output]]),
+        }),
+      },
+    });
+    return this;
+  }
+
+  index() {
+    return Z.flstEntries(Z.parseFlstZt2(this.files.get("FLST_SEQ.ZT2")));
+  }
+
+  reply(body) {
+    const f = this.listener;
+    queueMicrotask(() => f && f({ data: Uint8Array.from([0xF0, ...body, 0xF7]) }));
+  }
+
+  receive(msg) {
+    const b = Array.from(msg).slice(1, -1);
+    const name = (off) => Z.readCString(Uint8Array.from(b), off, 64);
+    if (b[0] === 0x7E) {
+      return this.reply([0x7E, 0, 6, 2, 0x52, 0x6E, 0, this.model, 0, 0x31, 0x2E, 0x30, 0x30]);
+    }
+    if (b[3] !== 0x60) return this.reply(OK); // PC mode on/off
+    switch (b[4]) {
+      case 0x29: // disk usage
+        return this.reply([...OK, ...b128(4e6), ...b128(3e6)]);
+      case 0x25: // find first / file check
+      case 0x26: { // find next
+        if (name(7) !== "*") {
+          this.mode = "check";
+          this.found = this.files.has(name(7));
+          return this.reply(OK);
+        }
+        if (b[4] === 0x25) this.listing = [...this.files.keys()];
+        const next = this.listing.shift();
+        if (!next) return this.reply([...HEAD, 1]);
+        const p = new Uint8Array(34);
+        p.set([...HEAD, 4]);
+        Z.writeAscii(p, 14, 12, next);
+        p.set(b128(this.files.get(next).length), 29);
+        return this.reply(p);
+      }
+      case 0x24: // delete
+        if (this.files.delete(name(5))) this.writes.push("DEL " + name(5));
+        return this.reply(OK);
+      case 0x20: // open
+        this.cur = name(15);
+        if (b[5] === 2) {
+          this.mode = "read"; this.pos = 0; this.armed = false;
+        } else {
+          this.mode = "write";
+          this.files.set(this.cur, new Uint8Array(0));
+          this.writes.push("PUT " + this.cur);
+          this.flip = this.corrupt === this.cur && this.corruptTimes-- > 0;
+        }
+        return this.reply(OK);
+      case 0x23: { // write block
+        const block = Z.unpack7(Uint8Array.from(b.slice(15, -5)), b[10] + (b[11] << 7));
+        const old = this.files.get(this.cur);
+        const out = new Uint8Array(old.length + block.length);
+        out.set(old);
+        out.set(block, old.length);
+        if (this.flip) { out[old.length] ^= 1; this.flip = false; }
+        this.files.set(this.cur, out);
+        return this.reply(OK);
+      }
+      case 0x22: // request read block
+        this.armed = true;
+        return this.reply(OK);
+      case 0x05: // fetch result
+        if (this.mode === "check") {
+          return this.reply([...HEAD, 4, 0, ...Array(5).fill(this.found ? 0 : 1)]);
+        }
+        if (this.mode === "read" && this.armed) {
+          this.armed = false;
+          let data = this.files.get(this.cur);
+          if (this.truncate === this.cur) data = data.subarray(0, 512);
+          const c = data.subarray(this.pos, this.pos + 512);
+          this.pos += c.length;
+          return this.reply([...HEAD, 4, 0, 0, 0, c.length & 127, c.length >> 7, ...Z.pack7(c), ...Z.encodeCrc5(c)]);
+        }
+        return this.reply(OK);
+      default:
+        return this.reply(OK);
+    }
+  }
+}
+
+// Minimal .ZD2-shaped file: valid header and CRC, no DSP code.
+function fakeZd2(id, displayName = "TestFX") {
+  const b = new Uint8Array(1200).fill(0xA5);
+  b.fill(0, 0, 0x80);
+  Z.writeAscii(b, 0, 4, "ZDLF");
+  Z.writeAscii(b, 0x59, 4, "1.00");
+  b[0x5F] = id >>> 24;
+  Z.writeAscii(b, 0x64, 10, displayName);
+  return Z.rewriteZd2Id(b, id);
+}
+
+function makeIndex(entries) {
+  let parsed = { headerName: "FLST_SEQ", origLength: 8502, groups: [] };
+  for (const [name, id] of entries) parsed = Z.flstAddEffect(parsed, name, "1.00", id);
+  return Z.buildFlstZt2(parsed);
+}
+
+function makePedal(entries, model) {
+  const files = { "FLST_SEQ.ZT2": makeIndex(entries) };
+  for (const [name, id] of entries) files[name] = fakeZd2(id);
+  return new PedalSim(files, model);
+}
+
+module.exports = { Z, PedalSim, fakeZd2, makeIndex, makePedal };

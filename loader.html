@@ -346,12 +346,13 @@
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
-  parseFlstZt2, buildFlstZt2, flstEntries, flstRemoveEffect,
+  flstEntries, assertPedalFileName, readLiveFlst,
   parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
   cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal,
 } = ZoomMidi;
 
 let connectedIdentity = null;
+let listIdentity = null; // pedal the displayed effect list was read from
 let flstRaw = null;
 let flstParsed = null;
 let cachedFlstParsed = null;
@@ -616,6 +617,7 @@ async function addFilesToQueue(fileList) {
 
   for (const f of zd2Files) {
     try {
+      assertPedalFileName(f.name);
       const buf = await f.arrayBuffer();
       const meta = parseZd2Meta(new Uint8Array(buf), f.name);
       const stem = fileStemUpper(meta.fileName);
@@ -673,16 +675,15 @@ async function readPedalEffects() {
       updatePedalPill(identity, client.input.name);
       const du = await client.diskUsage();
       updateDiskPill(du);
-      const exists = await client.fileCheck("FLST_SEQ.ZT2");
-      if (!exists) throw new Error("FLST_SEQ.ZT2 not found on pedal.");
-      flstRaw = await client.fileDownload("FLST_SEQ.ZT2", (n) => {
+      const live = await readLiveFlst(client, (n) => {
         connProgressBar.style.width = Math.min(75, Math.round((n / 8502) * 75)) + "%";
       });
-      setConnMsg("Reading file sizes from pedal flash...");
-      fileSizes = await client.fileList();
+      flstRaw = live.raw;
+      flstParsed = live.parsed;
+      fileSizes = live.sizes;
+      listIdentity = identity;
       connProgressBar.style.width = "95%";
     });
-    flstParsed = parseFlstZt2(flstRaw);
     cachedFlstParsed = flstParsed;
     cacheFlst(flstRaw);
     connProgressBar.style.width = "100%";
@@ -781,31 +782,17 @@ async function uninstallEffectFromPedal(fileName) {
   if (!confirm(`Uninstall ${fileName}${extraMsg} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
   setBusy(true);
   try {
-    const client = await connectPedal();
-    setConnMsg(`Uninstalling ${fileName}...`);
-    const updatedFlst = flstRemoveEffect(flstParsed, fileName);
-    const updatedBytes = buildFlstZt2(updatedFlst);
-    const du = await client.withSession(async (identity) => {
-      connectedIdentity = identity;
-      updatePedalPill(identity, client.input.name);
-      if (await client.fileCheck(fileName)) await client.fileDelete(fileName);
-      if (hasZic || (identity && identity.requiresZic && await client.fileCheck(zicName))) {
-        await client.fileDelete(zicName);
-      }
-      if (hasZir) {
-        if (await client.fileCheck(zirName)) await client.fileDelete(zirName);
-      }
-      await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
-      return await client.diskUsage();
+    const res = await ZoomMidi.uninstallEffectFromPedal(fileName, {
+      expectedKey: listIdentity ? listIdentity.key : null,
+      onStatus: (msg) => setConnMsg(msg),
     });
-    flstRaw = updatedBytes;
-    flstParsed = updatedFlst;
+    connectedIdentity = listIdentity = res.identity;
+    updatePedalPill(res.identity, res.portName);
+    flstRaw = res.flstRaw;
+    flstParsed = res.flstParsed;
     cachedFlstParsed = flstParsed;
-    fileSizes.delete(fileName.toUpperCase());
-    fileSizes.delete(zicName.toUpperCase());
-    fileSizes.delete(zirName.toUpperCase());
-    cacheFlst(flstRaw);
-    updateDiskPill(du);
+    fileSizes = res.fileSizes;
+    updateDiskPill(res.diskUsage);
     renderEffectsTable();
     setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.`, "ok");
   } catch (e) {
@@ -844,7 +831,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
         onProgress: (pct) => { upBar.style.width = pct + "%"; },
       }
     );
-    connectedIdentity = res.identity;
+    connectedIdentity = listIdentity = res.identity;
     updatePedalPill(res.identity, res.portName);
     updateDiskPill(res.diskUsage);
     flstRaw = res.flstRaw;

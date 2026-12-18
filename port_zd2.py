@@ -444,6 +444,17 @@ def port_zd2(
     return bytes(out), meta
 
 
+def is_same_file(a: str, b: str) -> bool:
+    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+
+
+def default_output_path(input_path: str, target_key: str) -> str:
+    """Keep the pedal filename; use a <target>/ subfolder when that would overwrite the source."""
+    stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(input_path))[0])
+    name = f"{stem[:8].upper()}.ZD2"
+    return os.path.join(target_key, name) if is_same_file(input_path, name) else name
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Cross-load Zoom .ZD2 effects between compatible pedals (e.g. A1X FOUR / B3n / G5n -> G1X FOUR)."
@@ -455,7 +466,7 @@ def main() -> None:
     parser.add_argument("--id", help="Optional custom 32-bit hex Effect ID (default: keep if safe, else auto-pick)")
     parser.add_argument("--flst", help="Optional FLST_SEQ.ZT2 file to check against for Effect ID collisions")
     parser.add_argument("--no-zic", action="store_true", help="Skip generating companion .ZIC icon on MS+ targets")
-    parser.add_argument("-o", "--output", help="Output .ZD2 filename")
+    parser.add_argument("-o", "--output", help="Output .ZD2 filename (default: source name, in a <target>/ subfolder if it would overwrite the source)")
     args = parser.parse_args()
 
     with open(args.input, "rb") as f:
@@ -530,8 +541,7 @@ def main() -> None:
             d_in = input(f"Display name (max 10 ASCII) [{orig_name}]: ").strip()
             display_name = (d_in or orig_name)[:10]
 
-            stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
-            sug_out = f"{stem[:8].upper()}.ZD2"
+            sug_out = default_output_path(args.input, args.target)
             o_in = input(f"Output filename [{sug_out}]: ").strip()
             output_path = o_in or sug_out
         except (KeyboardInterrupt, EOFError):
@@ -540,8 +550,10 @@ def main() -> None:
         if new_id is not None and new_id in flst_ids:
             sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst}")
         if not output_path:
-            stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
-            output_path = f"{stem[:8].upper()}.ZD2"
+            output_path = default_output_path(args.input, args.target)
+
+    if is_same_file(args.input, output_path):
+        sys.exit(f"Error: {output_path} is the source file. Choose a different -o path.")
 
     patched, meta = port_zd2(
         raw,
@@ -552,6 +564,9 @@ def main() -> None:
         used_ids=set(flst_ids),
     )
 
+    out_dir = os.path.dirname(output_path)
+    if out_dir == args.target:
+        os.makedirs(out_dir, exist_ok=True)
     with open(output_path, "wb") as f:
         f.write(patched)
 

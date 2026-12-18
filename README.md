@@ -19,8 +19,9 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
    ```sh
    python3 port_zd2.py AG_PUSL.ZD2
    python3 port_zd2.py BAGGSEQ.ZD2 --target ms50gp
-   python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
+   python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUS_G.ZD2
    ```
+   The CLI never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
 3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects right from your browser.
 
 ## Installing the Patched `.ZD2`
@@ -43,6 +44,15 @@ Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal**
   - **One parameter per effect:** if multiple parameters have bit `0x40` set, the firmware only sweeps the first flagged parameter.
   - **Effect IDs must be unique:** colliding with an existing ID in `FLST_SEQ.ZT2` breaks the pedal's effect index until the duplicate is uninstalled.
 - **Not yet tested on hardware:** other X-series pedals (B1X FOUR, A1X FOUR, G3Xn, G5n). If you test another effect or pedal, please open an Issue with what worked (or didn't).
+
+## Tests
+
+```sh
+node --test tests/*.test.js
+python3 -m unittest discover -s tests
+```
+
+The tests use synthetic `.ZD2` files and a simulated pedal. They need no Zoom binaries, and they do not replace a hardware check.
 
 ## How the Patch Works (No ELF Code or Relocation Changes)
 
