@@ -59,5 +59,5 @@ Every `.ZD2` embeds a compiled **ELF binary** containing the TI C6000 DSP machin
 ## Credits & Disclosure
 
 - **Credits:** [`mungewell/zoom-zt2`](https://github.com/mungewell/zoom-zt2) for Zoom `.ZD2` upload tooling and format research, and [Comet Flower Labs](https://github.com/Comet-Flower-Labs) for documenting the 56-byte ELF parameter table.
-- **License:** Released into the public domain under [The Unlicense](LICENSE).
+- **License:** Licensed under [0BSD (BSD Zero Clause)](LICENSE) — use, copy, modify, or redistribute freely without attribution.
 - **AI Disclosure:** Built with **Gemini** for binary inspection and code, human hardware-tested on a Zoom G1X FOUR. Code from this repo is not intended for submission to `zoom-zt2` (see its `ai.md`).

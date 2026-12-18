@@ -43,4 +43,4 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 
 - Verify `index.html` JS syntax and 0-byte parity against `pedalize_zd2.py` using Node or macOS JavaScriptCore (`/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`).
 - Never commit copyrighted Zoom binaries (`.ZD2`, `.ZT2`), backups, or `__pycache__/`.
-- Public domain (The Unlicense). Code from this repo is not intended for submission to `mungewell/zoom-zt2` (respect its `ai.md`).
+- Licensed under 0BSD (BSD Zero Clause). Code from this repo is not intended for submission to `mungewell/zoom-zt2` (respect its `ai.md`).
