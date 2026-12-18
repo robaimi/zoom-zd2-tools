@@ -54,6 +54,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - The one exception is `"known"`: a wrong checksum on a file whose name, size and whole-file CRC32 are in `KNOWN_ZOOM_FILES`. It installs unchanged. A correct checksum is accepted under any name.
 - Never correct a checksum silently. Renumbering a known file asks first. Pedalizing or cross-loading one says that the new file gets a valid checksum.
 - Escape anything from a file or pedal with `escapeHtml()` before putting it in `innerHTML`.
+- Ask for confirmation through `confirmFn`, always with `await` (it may return a promise). `loader.html` answers it from an in-page `<dialog id="confirmDlg">` (`askConfirm()`), never the native `confirm()`, so the prompt can be read and answered on the page. A test checks both.
 - When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
 - `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match. `KNOWN_ZOOM_FILES` lives in `zoom_midi.js` and both CLIs; a test checks they match.
 

@@ -162,3 +162,14 @@ print(json.dumps({k: [t["label"], t.get("clear_flags", {}), t["or_flags"], t["gr
     [t.label, t.clearFlags || {}, t.orFlags, t.groups, t.requireB2Zero, t.singleScreen, Boolean(t.requiresZic)]]));
   assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(out));
 });
+
+test("install waits for an asynchronous confirm before replacing a file", async () => {
+  const later = (v) => new Promise(r => setTimeout(() => r(v), 5));
+  const p = makePedal(STOCK).connect();
+  const before = new Map(p.files);
+  await assert.rejects(
+    install("AG_PUSL.ZD2", 0x02000010, { confirmFn: () => later(false) }), /Nothing was written/);
+  assert.deepEqual(p.files, before);
+  await install("AG_PUSL.ZD2", 0x02000010, { confirmFn: () => later(true) });
+  assert.deepEqual(p.files.get("AG_PUSL.ZD2"), fakeZd2(0x02000010));
+});
