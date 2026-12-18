@@ -302,3 +302,30 @@ test("a backup saved by an install can be restored after the index is damaged", 
   assert.deepEqual(p.files.get(FLST), saved[0].raw);
   assert.deepEqual(r.result.unlisted, ["NEW.ZD2"]);
 });
+
+// The loader answers prompts from an in-page dialog, so confirmFn may return a promise.
+test("restore waits for an asynchronous confirm and honours yes and no", async () => {
+  const later = (v) => new Promise(r => setTimeout(() => r(v), 5));
+  for (const yes of [true, false]) {
+    const p = makePedal([A, C]).connect();
+    const backup = makeIndex([A, B]);
+    p.files.set(B[0], fakeZd2(B[1]));
+    const run = Z.restoreFlstToPedal(G1X, backup, { confirmFn: () => later(yes), backupFn: () => {} });
+    if (yes) {
+      await run;
+      assert.deepEqual(p.files.get(FLST), backup);
+    } else {
+      await assert.rejects(run, /cancelled\. Nothing was written/);
+      assert.deepEqual(p.writes, []);
+    }
+  }
+});
+
+test("the loader no longer uses the browser's native confirm()", () => {
+  const fs = require("node:fs");
+  const loader = fs.readFileSync(__dirname + "/../loader.html", "utf8");
+  assert.doesNotMatch(loader, /(^|[^\w.])confirm\(/m);
+  const lib = fs.readFileSync(__dirname + "/../zoom_midi.js", "utf8");
+  const bare = lib.split("\n").filter(l => /confirmFn\(/.test(l) && !/await confirmFn\(|const confirmFn =/.test(l));
+  assert.deepEqual(bare, [], "every confirmFn call must be awaited");
+});

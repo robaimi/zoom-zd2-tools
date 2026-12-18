@@ -1095,7 +1095,7 @@
       if (unlisted.length) {
         msg.push(`WARNING: on the pedal but not installed according to this backup (${unlisted.length}):\n${listNames(unlisted)}\nThe files stay on the pedal. Install them again to list them.`);
       }
-      if (!confirmFn(msg.join("\n\n"))) throw new Error("Restore cancelled. Nothing was written.");
+      if (!(await confirmFn(msg.join("\n\n")))) throw new Error("Restore cancelled. Nothing was written.");
 
       // An index that arrived whole but fails validation is still saved, marked as damaged.
       const backupName = live
@@ -1214,7 +1214,7 @@
           }
         } else {
           const foundDesc = identity ? identity.label : "an unidentified Zoom pedal";
-          const ok = confirmFn(
+          const ok = await confirmFn(
             `Could not confirm pedal model (found ${foundDesc}; expected ${expectedLabel}). Continue installing anyway?`
           );
           if (!ok) throw new Error("Install cancelled.");
@@ -1305,7 +1305,7 @@
         const wrong = plan.filter(p => !isAlreadyCompatible(p.bytes, p.group, p.id, identity.key, describeZd2Compatibility(p.bytes)));
         if (wrong.length) {
           const list = wrong.map(p => `${p.fileName} (built for ${describeZd2Compatibility(p.bytes).summary})`).join("\n");
-          if (!confirmFn(`Not marked as compatible with ${identity.label}:\n${list}\n\nCross-Load can adapt it. Install anyway?`)) {
+          if (!(await confirmFn(`Not marked as compatible with ${identity.label}:\n${list}\n\nCross-Load can adapt it. Install anyway?`))) {
             throw new Error("Install cancelled. Nothing was written.");
           }
         }
@@ -1313,7 +1313,7 @@
       const overwrites = plan.filter(p => p.replaced);
       if (overwrites.length) {
         const list = overwrites.map(p => p.fileName).join("\n");
-        if (!confirmFn(`Already on the pedal:\n${list}\n\nReplace? The current file will be lost unless you have downloaded a copy.`)) {
+        if (!(await confirmFn(`Already on the pedal:\n${list}\n\nReplace? The current file will be lost unless you have downloaded a copy.`))) {
           throw new Error("Install cancelled. Nothing was written.");
         }
       }

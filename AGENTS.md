@@ -50,6 +50,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - `connectPedal()` must refuse to run with more than one Zoom MIDI device connected; there is no pedal picker.
 - Before the first write, call `backupFlstOnce()`, and ask before replacing a file already on the pedal.
 - Escape anything from a file or pedal with `escapeHtml()` before putting it in `innerHTML`.
+- Ask for confirmation through `confirmFn`, always with `await` (it may return a promise). `loader.html` answers it from an in-page `<dialog id="confirmDlg">` (`askConfirm()`), never the native `confirm()`, so the prompt can be read and answered on the page. A test checks both.
 - When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
 - `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match.
 
