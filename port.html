@@ -383,16 +383,19 @@ const GROUPS = {
 };
 
 const TARGETS = {
-  g1xfour: { label: "G1X FOUR", orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
-  g1four:  { label: "G1 FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
-  a1xfour: { label: "A1X FOUR", orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
-  a1four:  { label: "A1 FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
-  b1xfour: { label: "B1X FOUR", orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
-  b1four:  { label: "B1 FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
-  g3xn:    { label: "G3Xn",     orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  g3n:     { label: "G3n",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  g5n:     { label: "G5n",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  b3n:     { label: "B3n",      orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  g1xfour:  { label: "G1X FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
+  g1four:   { label: "G1 FOUR",   orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
+  a1xfour:  { label: "A1X FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
+  a1four:   { label: "A1 FOUR",   orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
+  b1xfour:  { label: "B1X FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
+  b1four:   { label: "B1 FOUR",   orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
+  g3xn:     { label: "G3Xn",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  g3n:      { label: "G3n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  g5n:      { label: "G5n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  b3n:      { label: "B3n",       orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+  ms50gp:   { label: "MS-50G+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
+  ms60bp:   { label: "MS-60B+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
+  ms70cdrp: { label: "MS-70CDR+", clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: false, requiresZic: true },
 };
 
 const CRC32_TABLE = new Uint32Array(256);
@@ -556,8 +559,12 @@ function describeZd2Compatibility(raw) {
 }
 
 function isAlreadyCompatible(raw, origGroup, origId, targetKey, compat) {
-  if (compat && compat.incompatibleGen) return false;
   const tgt = TARGETS[targetKey];
+  if (tgt.requiresZic) {
+    if (!(raw[0x0C] & 0x80)) return false;
+    return tgt.groups.includes(origGroup);
+  }
+  if (compat && compat.incompatibleGen) return false;
   for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
     if ((raw[0x0C + parseInt(relStr, 10)] & mask) !== mask) return false;
   }
@@ -569,15 +576,30 @@ function isAlreadyCompatible(raw, origGroup, origId, targetKey, compat) {
 function compatibilityWarnings(raw, fileName, targetKey, compat) {
   const warns = [];
   const tgt = TARGETS[targetKey];
+  const upper = fileName.toUpperCase();
+  if (tgt.requiresZic) {
+    if (raw[0x5F] === 0x14 || upper.startsWith("MDL_")) {
+      warns.push(`Acoustic resonance models (MDL_* / AG MODEL) are not compatible with ${tgt.label}. Non-resonance A1X/A1 FOUR effects (EQs, compressors, chorus, delays, reverbs) work.`);
+    }
+    if (raw[0x5F] === 0x05) {
+      warns.push(`${tgt.label} has no standalone CABINET category (amps use bundled .ZIR cabs).`);
+    }
+    if (raw[0x5F] === 0x0B) {
+      warns.push(`PEDAL-category effects require an expression pedal, which ${tgt.label} does not have.`);
+    }
+    if (raw[0x5F] === 0x04 && upper.includes("_LT")) {
+      warns.push(`Amp models ending in _LT also require their matching .ZIR impulse response file on ${tgt.label}.`);
+    }
+    return warns;
+  }
   if (compat && compat.incompatibleGen) {
-    warns.push(`Built for ${compat.newer.join(" / ")}, which uses a newer DSP generation incompatible with FOUR/n-series pedals — cross-loading will not run on ${tgt.label}.`);
+    warns.push(`Built for ${compat.newer.join(" / ")}, which may use newer firmware hooks or .ZIR assets not present on FOUR/n-series pedals — cross-loading may not run on ${tgt.label}.`);
   }
   if (!(compat && compat.incompatibleGen) && raw[0x5F] === 0x0B && !tgt.groups.includes(0x0B)) {
     warns.push(`PEDAL-category effects require an expression pedal, which ${tgt.label} does not have; remapping to another category disables expression-pedal control.`);
   }
   if (tgt.singleScreen && !(compat && compat.incompatibleGen)) {
     const nParams = parsePrmeParamCount(raw);
-    const upper = fileName.toUpperCase();
     if (nParams > 4 && !upper.includes("1U")) {
       warns.push(`Has ${nParams} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on ${tgt.label}.`);
     }
@@ -641,7 +663,11 @@ function currentPortKey() {
 }
 
 function buildBlockedIds(pairKey) {
-  const blocked = new Set(flstIds.keys());
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const blocked = new Set();
+  for (const [id, owner] of flstIds.entries()) {
+    if (!outUpper || owner.toUpperCase() !== outUpper) blocked.add(id);
+  }
   for (const [id, info] of savedIds.entries()) {
     if (!pairKey || info.key !== pairKey) blocked.add(id);
   }
@@ -662,7 +688,15 @@ function populateGroups(targetKey, selectedGroup) {
 function refreshSuggestions() {
   if (!loaded) return;
   const targetKey = targetPedalSel.value;
+  const tgt = TARGETS[targetKey];
   const grp = parseInt(targetGroupSel.value, 10);
+
+  document.getElementById("portBtn").textContent = tgt.requiresZic
+    ? "Download Adapted .ZD2 + .ZIC"
+    : "Download Adapted .ZD2";
+  document.getElementById("flagsHint").innerHTML = tgt.requiresZic
+    ? "Sets <code>0x0C = 0x90</code> for MS+ and auto-generates a labeled 2,600-byte <code>.ZIC</code> icon file."
+    : "ORs the target pedal's required header flags into <code>0x0C..0x1F</code> without clearing existing bits.";
 
   const warns = compatibilityWarnings(loaded.raw, loaded.fileName, targetKey, loaded.compat);
   const warnBox = document.getElementById("warnBox");
@@ -675,7 +709,7 @@ function refreshSuggestions() {
 
   const compatNote = document.getElementById("compatNote");
   if (isAlreadyCompatible(loaded.raw, loaded.origGroup, loaded.origId, targetKey, loaded.compat)) {
-    compatNote.textContent = `Already compatible with ${TARGETS[targetKey].label} — no header or category changes are required (you can still rename or install it directly).`;
+    compatNote.textContent = `Already compatible with ${tgt.label} — no header or category changes are required (you can still rename or install it directly).`;
     compatNote.classList.remove("hidden");
   } else {
     compatNote.classList.add("hidden");
@@ -715,9 +749,16 @@ function updateIdStatus() {
   const pairKey = currentPortKey();
   const srcLabel = flstSourceLabel || "FLST_SEQ.ZT2";
 
-  if (flstIds.has(idVal)) {
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const flstOwner = flstIds.get(idVal);
+  if (flstOwner && outUpper && flstOwner.toUpperCase() === outUpper) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Already on ${srcLabel} (${flstOwner} — Install will replace it)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ On ${srcLabel} (will replace)`;
+  } else if (flstOwner) {
     st.style.color = "var(--err)";
-    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in ${srcLabel}`;
+    st.textContent = `⚠ Collides with ${flstOwner} in ${srcLabel}`;
     sumBadge.style.color = "var(--err)";
     sumBadge.textContent = `⚠ Collides in ${srcLabel}`;
   } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
@@ -757,6 +798,10 @@ targetGroupSel.addEventListener("change", () => {
 
 document.getElementById("newId").addEventListener("input", () => {
   userEditedId = true;
+  updateIdStatus();
+});
+
+document.getElementById("outFile").addEventListener("input", () => {
   updateIdStatus();
 });
 
@@ -872,6 +917,11 @@ function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, t
   }
 
   const out = new Uint8Array(raw);
+  if (tgt.clearFlags) {
+    for (const [relStr, mask] of Object.entries(tgt.clearFlags)) {
+      out[0x0C + parseInt(relStr, 10)] &= (~mask & 0xFF);
+    }
+  }
   for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
     out[0x0C + parseInt(relStr, 10)] |= mask;
   }
@@ -920,29 +970,31 @@ function runPortFromForm() {
     loaded.raw, loaded.origGroup, loaded.origId, loaded.origName, loaded.elfStart,
     targetKey, targetGroup, newId, displayName
   );
-  return { out, outFile, targetKey, targetGroup, newId, newCrc };
+  const requiresZic = Boolean(TARGETS[targetKey].requiresZic);
+  const zicName = requiresZic ? ZoomMidi.companionName(outFile, "ZIC") : null;
+  const zicBytes = requiresZic ? ZoomMidi.generateZic(displayName) : null;
+  return { out, outFile, targetKey, targetGroup, displayName, newId, newCrc, zicName, zicBytes };
 }
 
 document.getElementById("portBtn").addEventListener("click", () => {
   const stEl = document.getElementById("portStatus");
   if (!loaded) return;
   try {
-    const { out, outFile, targetKey, targetGroup, newId, newCrc } = runPortFromForm();
+    const { out, outFile, targetKey, targetGroup, newId, newCrc, zicName, zicBytes } = runPortFromForm();
 
-    const blob = new Blob([out], { type: "application/octet-stream" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = outFile;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    ZoomMidi.downloadBlob(out, outFile);
+    if (zicBytes && zicName) {
+      setTimeout(() => ZoomMidi.downloadBlob(zicBytes, zicName), 200);
+    }
 
     const pairKey = currentPortKey();
     savedIds.set(newId, { file: outFile, key: pairKey });
     persistSavedIds(savedIds);
     updateIdStatus();
 
+    const zicNote = zicName ? ` + ${zicName} (${zicBytes.length} B)` : "";
     stEl.className = "status ok";
-    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · target=${TARGETS[targetKey].label} · group=${GROUPS[targetGroup].name} · id=0x${newId.toString(16).padStart(8, "0")} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B)${zicNote} · target=${TARGETS[targetKey].label} · group=${GROUPS[targetGroup].name} · id=0x${newId.toString(16).padStart(8, "0")} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
     stEl.classList.remove("hidden");
   } catch (e) {
     stEl.className = "status err";
@@ -973,11 +1025,12 @@ installPedalBtn.addEventListener("click", async () => {
   stEl.classList.remove("hidden");
 
   try {
-    const { out, outFile, targetKey, targetGroup } = runPortFromForm();
+    const { out, outFile, targetKey, targetGroup, zicBytes } = runPortFromForm();
     const res = await ZoomMidi.installEffectsToPedal(
-      [{ fileName: outFile, bytes: out }],
+      [{ fileName: outFile, bytes: out, zicBytes }],
       {
         expectedTargetKey: targetKey,
+        includeZic: Boolean(TARGETS[targetKey].requiresZic),
         autoRenumber: true,
         verifyReadback: true,
         onStatus: (msg) => { stEl.textContent = msg; },
@@ -996,9 +1049,12 @@ installPedalBtn.addEventListener("click", async () => {
 
     const pedalLabel = res.identity ? `${res.identity.label}${res.identity.fw ? " (FW " + res.identity.fw + ")" : ""}` : res.portName;
     const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
+    const zicNote = done.zicBytes ? ` + ${done.zicName}` : "";
     const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const verb = done.replaced ? "Replaced" : "Installed";
+    const rebootNote = (res.identity && res.identity.requiresZic) ? "" : " Power-cycle your pedal!";
     stEl.className = "status ok";
-    stEl.textContent = `✓ Installed ${done.fileName} to ${pedalLabel} · group=${GROUPS[targetGroup].name} · id=${ZoomMidi.hexId(done.id)}${renumNote}${duNote}. Power-cycle your pedal!`;
+    stEl.textContent = `✓ ${verb} ${done.fileName}${zicNote} on ${pedalLabel} · group=${GROUPS[targetGroup].name} · id=${ZoomMidi.hexId(done.id)}${renumNote}${duNote}.${rebootNote}`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;

@@ -601,7 +601,11 @@ function currentPairKey() {
 }
 
 function buildBlockedIds(pairKey) {
-  const blocked = new Set(flstIds.keys());
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const blocked = new Set();
+  for (const [id, owner] of flstIds.entries()) {
+    if (!outUpper || owner.toUpperCase() !== outUpper) blocked.add(id);
+  }
   for (const [id, info] of savedIds.entries()) {
     if (!pairKey || info.key !== pairKey) blocked.add(id);
   }
@@ -634,9 +638,16 @@ function updateFlstCheckStatus() {
   const pairKey = currentPairKey();
   const srcLabel = flstSourceLabel || "FLST_SEQ.ZT2";
 
-  if (flstIds.has(idVal)) {
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const flstOwner = flstIds.get(idVal);
+  if (flstOwner && outUpper && flstOwner.toUpperCase() === outUpper) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Already on ${srcLabel} (${flstOwner} — Install will replace it)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ On ${srcLabel} (will replace)`;
+  } else if (flstOwner) {
     st.style.color = "var(--err)";
-    st.textContent = `⚠ Collides with ${flstIds.get(idVal)} in ${srcLabel}`;
+    st.textContent = `⚠ Collides with ${flstOwner} in ${srcLabel}`;
     sumBadge.style.color = "var(--err)";
     sumBadge.textContent = `⚠ Collides in ${srcLabel}`;
   } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
@@ -672,6 +683,10 @@ function resuggestIdIfAuto() {
 
 document.getElementById("newId").addEventListener("input", () => {
   userEditedId = true;
+  updateFlstCheckStatus();
+});
+
+document.getElementById("outFile").addEventListener("input", () => {
   updateFlstCheckStatus();
 });
 
@@ -967,8 +982,9 @@ installPedalBtn.addEventListener("click", async () => {
     const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
     const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
     const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const verb = done.replaced ? "Replaced" : "Installed";
     stEl.className = "status ok";
-    stEl.textContent = `✓ Installed ${done.fileName} to ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}. Power-cycle your pedal!`;
+    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}. Power-cycle your pedal!`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;

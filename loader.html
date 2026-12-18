@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zoom .ZD2 Effect Loader / Downloader (WebMIDI)</title>
-<meta name="description" content="Connect your Zoom G1X FOUR (and compatible FOUR/n-series pedals) over USB WebMIDI to inspect, back up, download, install, and uninstall .ZD2 effects directly from your browser.">
+<meta name="description" content="Connect your Zoom G1X FOUR, FOUR/n-series, or MS-50G+ / MS+ pedal over USB WebMIDI to inspect, back up, download, install, and uninstall .ZD2 effects directly from your browser.">
 <style>
   :root {
     --bg: #111317;
@@ -240,7 +240,7 @@
   </nav>
 
   <h1>Zoom .ZD2 Effect Loader / Downloader</h1>
-  <p class="sub">Connect your Zoom G1X FOUR (or compatible FOUR / n-series pedal) over USB WebMIDI to inspect installed effects, back up <code>FLST_SEQ.ZT2</code>, download <code>.ZD2</code> files, and safely install or uninstall effects—100% locally in Chrome, Edge, or Opera.</p>
+  <p class="sub">Connect your Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI to inspect installed effects, back up <code>FLST_SEQ.ZT2</code>, download <code>.ZD2</code> files, and safely install or uninstall effects—100% locally in Chrome, Edge, or Opera.</p>
 
   <div id="browserWarn" class="warn-box hidden"></div>
 
@@ -263,9 +263,9 @@
   <div class="card">
     <div style="font-weight:600;margin-bottom:0.65rem;">Install .ZD2 Effects to Pedal</div>
     <div id="drop" class="drop">
-      <input id="fileInput" type="file" accept=".zd2,.ZD2" multiple>
-      <div>Drop one or more <strong>.ZD2</strong> files here, or <strong>click to choose</strong></div>
-      <div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem;">Sidecar files (<code>.ZD2.json</code>, <code>.ZD2.BMP</code>) are automatically skipped.</div>
+      <input id="fileInput" type="file" accept=".zd2,.ZD2,.zic,.ZIC,.zir,.ZIR" multiple>
+      <div>Drop one or more <strong>.ZD2</strong> files (plus optional <code>.ZIC</code> / <code>.ZIR</code>) here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-top:0.25rem;">On MS-50G+ / MS+ pedals, matching <code>.ZIC</code> icons are auto-generated if not dropped. Other sidecars (<code>.ZD2.json</code>, <code>.ZD2.BMP</code>) are skipped.</div>
     </div>
     <div id="dropNote" class="status hidden"></div>
 
@@ -337,7 +337,7 @@
   </div>
 
   <div class="card note">
-    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). After installing or uninstalling, <strong>power-cycle your pedal</strong> so it re-indexes the effect list. MS-50G+ / MS+ pedals are blocked here because they also require matching <code>.ZIC</code>/<code>.ZIR</code> files.<br><br>
+    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). On MS-50G+ / MS-60B+ / MS-70CDR+ pedals, matching <code>.ZIC</code> icons are uploaded automatically (custom <code>.ZIC</code>/<code>.ZIR</code> if dropped, otherwise a generated labeled icon) and downloaded or removed alongside <code>.ZD2</code>. After installing or uninstalling, <strong>power-cycle your pedal</strong> so it re-indexes the effect list.<br><br>
     <strong>Credits &amp; disclosure:</strong> Protocol derived directly from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">mungewell/zoom-zt2</a>. Built with <strong>Gemini</strong>; source on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
@@ -345,19 +345,29 @@
 <script src="zoom_midi.js"></script>
 <script>
 const {
-  GROUP_NAMES, formatBytes, hexId,
+  GROUP_NAMES, formatBytes, hexId, companionName,
   parseFlstZt2, buildFlstZt2, flstEntries, flstRemoveEffect,
   parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
   cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal,
 } = ZoomMidi;
 
+let connectedIdentity = null;
 let flstRaw = null;
 let flstParsed = null;
 let cachedFlstParsed = null;
 let fileSizes = new Map();
 let sizeSort = 0;
-let queue = []; // array of parseZd2Meta() objects
+let queue = []; // array of parseZd2Meta() objects + optional zicBytes/zirBytes
+let pendingCompanions = new Map(); // UPPER stem -> { zicBytes, zicName, zirBytes, zirName }
 let busy = false;
+
+function isMsPlus() {
+  return Boolean(connectedIdentity && connectedIdentity.requiresZic);
+}
+
+function fileStemUpper(name) {
+  return name.replace(/\.[^.]+$/, "").toUpperCase();
+}
 
 const pedalPill = document.getElementById("pedalPill");
 const diskPill = document.getElementById("diskPill");
@@ -447,6 +457,16 @@ function renderEffectsTable() {
     const sz = fileSizes.get(r.effect.toUpperCase());
     const szCell = !onPedal ? `<span style="color:var(--muted);">Not installed</span>` : formatBytes(sz);
     if (!onPedal) tr.style.opacity = "0.6";
+    const msPlus = isMsPlus();
+    const pedalizeBtn = msPlus
+      ? ""
+      : `<button class="secondary sm" data-act="pedalize" ${onPedal ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>`;
+    const dlTitle = msPlus
+      ? "Download this .ZD2 (plus matching .ZIC/.ZIR if present) from your pedal"
+      : "Download this .ZD2 effect file from your pedal to your computer";
+    const delTitle = msPlus
+      ? "Remove this effect (and matching .ZIC/.ZIR) from your pedal and FLST_SEQ.ZT2"
+      : "Remove this effect from your pedal and FLST_SEQ.ZT2";
     tr.innerHTML =
       `<td><b>${r.effect}</b></td>` +
       `<td>${gName}</td>` +
@@ -454,13 +474,14 @@ function renderEffectsTable() {
       `<td>${r.version}</td>` +
       `<td>${szCell}</td>` +
       `<td><div class="fx-actions">` +
-      `<button class="secondary sm" data-act="dl" ${onPedal ? "" : "disabled"} title="Download this .ZD2 effect file from your pedal to your computer">Download</button>` +
-      `<button class="secondary sm" data-act="pedalize" ${onPedal ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>` +
-      `<button class="danger sm" data-act="del" title="Remove this effect from your pedal and FLST_SEQ.ZT2">Uninstall</button>` +
+      `<button class="secondary sm" data-act="dl" ${onPedal ? "" : "disabled"} title="${dlTitle}">Download</button>` +
+      pedalizeBtn +
+      `<button class="danger sm" data-act="del" title="${delTitle}">Uninstall</button>` +
       `</div></td>`;
     if (onPedal) {
       tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
-      tr.querySelector('[data-act="pedalize"]').addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
+      const pBtn = tr.querySelector('[data-act="pedalize"]');
+      if (pBtn) pBtn.addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
     }
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
@@ -483,11 +504,23 @@ function renderQueue() {
   let hasBlocker = false;
   let totalBytes = 0;
 
+  const msPlus = isMsPlus();
   tbody.innerHTML = "";
   queue.forEach((item, idx) => {
-    totalBytes += item.bytes.length;
+    const itemBytes = item.bytes.length
+      + (item.zicBytes ? item.zicBytes.length : (msPlus ? 2600 : 0))
+      + (item.zirBytes ? item.zirBytes.length : 0);
+    totalBytes += itemBytes;
     const upper = item.fileName.toUpperCase();
     const gName = GROUP_NAMES[item.group] || ("0x" + item.group.toString(16));
+
+    const extras = [];
+    if (item.zicBytes) extras.push("+ .ZIC");
+    else if (msPlus) extras.push("+ auto .ZIC");
+    if (item.zirBytes) extras.push("+ .ZIR");
+    const extraTag = extras.length
+      ? ` <span style="color:var(--muted);font-size:0.74rem;">${extras.join(" ")}</span>`
+      : "";
 
     let badge = "Ready";
     let color = "var(--muted)";
@@ -521,11 +554,11 @@ function renderQueue() {
 
     const tr = document.createElement("tr");
     tr.innerHTML =
-      `<td><b>${item.fileName}</b></td>` +
+      `<td><b>${item.fileName}</b>${extraTag}</td>` +
       `<td>${item.displayName}</td>` +
       `<td>${gName}</td>` +
       `<td>${hexId(item.id)}</td>` +
-      `<td>${formatBytes(item.bytes.length)}</td>` +
+      `<td>${formatBytes(itemBytes)}</td>` +
       `<td style="color:${color};">${badge}</td>` +
       `<td style="text-align:right;"><button class="secondary sm" data-rm="${idx}" title="Remove">×</button></td>`;
     tr.querySelector(`[data-rm="${idx}"]`).addEventListener("click", () => {
@@ -552,20 +585,54 @@ async function addFilesToQueue(fileList) {
   if (!files.length) return;
 
   let added = 0;
+  let attachedCompanions = 0;
   let skipped = 0;
   const errors = [];
+  const zd2Files = [];
+  const compFiles = [];
 
   for (const f of files) {
-    if (!/\.zd2$/i.test(f.name)) {
-      skipped++;
-      continue;
+    if (/\.zd2$/i.test(f.name)) zd2Files.push(f);
+    else if (/\.(zic|zir)$/i.test(f.name)) compFiles.push(f);
+    else skipped++;
+  }
+
+  for (const f of compFiles) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const stem = fileStemUpper(f.name);
+    const isZic = /\.zic$/i.test(f.name);
+    const existing = queue.find(q => fileStemUpper(q.fileName) === stem);
+    if (existing) {
+      if (isZic) existing.zicBytes = bytes;
+      else existing.zirBytes = bytes;
+      attachedCompanions++;
+    } else {
+      const entry = pendingCompanions.get(stem) || {};
+      if (isZic) { entry.zicBytes = bytes; entry.zicName = f.name; }
+      else { entry.zirBytes = bytes; entry.zirName = f.name; }
+      pendingCompanions.set(stem, entry);
     }
+  }
+
+  for (const f of zd2Files) {
     try {
       const buf = await f.arrayBuffer();
       const meta = parseZd2Meta(new Uint8Array(buf), f.name);
+      const stem = fileStemUpper(meta.fileName);
+      const pending = pendingCompanions.get(stem);
+      if (pending) {
+        if (pending.zicBytes) { meta.zicBytes = pending.zicBytes; attachedCompanions++; }
+        if (pending.zirBytes) { meta.zirBytes = pending.zirBytes; attachedCompanions++; }
+        pendingCompanions.delete(stem);
+      }
       const existingIdx = queue.findIndex(q => q.fileName.toUpperCase() === meta.fileName.toUpperCase());
-      if (existingIdx !== -1) queue[existingIdx] = meta;
-      else queue.push(meta);
+      if (existingIdx !== -1) {
+        if (!meta.zicBytes && queue[existingIdx].zicBytes) meta.zicBytes = queue[existingIdx].zicBytes;
+        if (!meta.zirBytes && queue[existingIdx].zirBytes) meta.zirBytes = queue[existingIdx].zirBytes;
+        queue[existingIdx] = meta;
+      } else {
+        queue.push(meta);
+      }
       added++;
     } catch (e) {
       errors.push(e.message);
@@ -573,7 +640,11 @@ async function addFilesToQueue(fileList) {
   }
 
   const parts = [];
-  if (skipped) parts.push(`Skipped ${skipped} non-.ZD2 file${skipped === 1 ? "" : "s"} (e.g. .json / .BMP sidecars).`);
+  if (pendingCompanions.size) {
+    const waiting = Array.from(pendingCompanions.values()).map(p => p.zicName || p.zirName).join(", ");
+    parts.push(`Staged companion file(s) (${waiting}) — drop the matching .ZD2 to attach.`);
+  }
+  if (skipped) parts.push(`Skipped ${skipped} non-.ZD2/.ZIC/.ZIR file${skipped === 1 ? "" : "s"} (e.g. .json / .BMP sidecars).`);
   if (errors.length) parts.push(errors.join(" "));
   if (parts.length) {
     dropNote.className = errors.length ? "status err" : "status warn";
@@ -583,7 +654,7 @@ async function addFilesToQueue(fileList) {
     dropNote.classList.add("hidden");
   }
 
-  if (added) document.getElementById("uploadStatus").classList.add("hidden");
+  if (added || attachedCompanions) document.getElementById("uploadStatus").classList.add("hidden");
   renderQueue();
 }
 
@@ -598,9 +669,7 @@ async function readPedalEffects() {
     let identity = null;
     await client.withSession(async (idInfo) => {
       identity = idInfo;
-      if (identity && identity.unsupported) {
-        throw new Error(`Connected pedal is ${identity.label}, which requires .ZIC/.ZIR assets and is not supported here.`);
-      }
+      connectedIdentity = identity;
       updatePedalPill(identity, client.input.name);
       const du = await client.diskUsage();
       updateDiskPill(du);
@@ -645,14 +714,32 @@ async function downloadEffectFromPedal(fileName) {
   try {
     const client = await connectPedal();
     setConnMsg(`Downloading ${fileName}...`);
-    const data = await client.withSession(async (identity) => {
+    const zicName = companionName(fileName, "ZIC");
+    const zirName = companionName(fileName, "ZIR");
+    const downloaded = await client.withSession(async (identity) => {
+      connectedIdentity = identity;
       updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
-      return await client.fileDownload(fileName);
+      const out = [{ name: fileName, data: await client.fileDownload(fileName) }];
+      if (identity && identity.requiresZic) {
+        if (fileSizes.has(zicName.toUpperCase()) || await client.fileCheck(zicName)) {
+          setConnMsg(`Downloading ${zicName}...`);
+          out.push({ name: zicName, data: await client.fileDownload(zicName) });
+        }
+        if (fileSizes.has(zirName.toUpperCase())) {
+          setConnMsg(`Downloading ${zirName}...`);
+          out.push({ name: zirName, data: await client.fileDownload(zirName) });
+        }
+      }
+      return out;
     });
-    downloadBlob(data, fileName);
-    setConnMsg(`Downloaded ${fileName} (${data.length} B).`, "ok");
+    downloaded.forEach((f, idx) => {
+      if (idx === 0) downloadBlob(f.data, f.name);
+      else setTimeout(() => downloadBlob(f.data, f.name), idx * 200);
+    });
+    const summary = downloaded.map(f => `${f.name} (${f.data.length} B)`).join(" + ");
+    setConnMsg(`Downloaded ${summary}.`, "ok");
   } catch (e) {
     setConnMsg(e.message, "err");
   } finally {
@@ -685,7 +772,13 @@ async function handoffFromPedal(fileName, targetPage) {
 
 async function uninstallEffectFromPedal(fileName) {
   if (busy || !flstParsed) return;
-  if (!confirm(`Uninstall ${fileName} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
+  const zicName = companionName(fileName, "ZIC");
+  const zirName = companionName(fileName, "ZIR");
+  const hasZic = fileSizes.has(zicName.toUpperCase());
+  const hasZir = fileSizes.has(zirName.toUpperCase());
+  const extras = [hasZic ? zicName : null, hasZir ? zirName : null].filter(Boolean);
+  const extraMsg = extras.length ? ` (and ${extras.join(", ")})` : "";
+  if (!confirm(`Uninstall ${fileName}${extraMsg} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
   setBusy(true);
   try {
     const client = await connectPedal();
@@ -693,9 +786,15 @@ async function uninstallEffectFromPedal(fileName) {
     const updatedFlst = flstRemoveEffect(flstParsed, fileName);
     const updatedBytes = buildFlstZt2(updatedFlst);
     const du = await client.withSession(async (identity) => {
+      connectedIdentity = identity;
       updatePedalPill(identity, client.input.name);
-      const exists = await client.fileCheck(fileName);
-      if (exists) await client.fileDelete(fileName);
+      if (await client.fileCheck(fileName)) await client.fileDelete(fileName);
+      if (hasZic || (identity && identity.requiresZic && await client.fileCheck(zicName))) {
+        await client.fileDelete(zicName);
+      }
+      if (hasZir) {
+        if (await client.fileCheck(zirName)) await client.fileDelete(zirName);
+      }
       await client.fileUpload("FLST_SEQ.ZT2", updatedBytes);
       return await client.diskUsage();
     });
@@ -703,10 +802,13 @@ async function uninstallEffectFromPedal(fileName) {
     flstParsed = updatedFlst;
     cachedFlstParsed = flstParsed;
     fileSizes.delete(fileName.toUpperCase());
+    fileSizes.delete(zicName.toUpperCase());
+    fileSizes.delete(zirName.toUpperCase());
     cacheFlst(flstRaw);
     updateDiskPill(du);
     renderEffectsTable();
-    setConnMsg(`Uninstalled ${fileName} and updated FLST_SEQ.ZT2. Power-cycle your pedal to apply.`, "ok");
+    const rebootNote = isMsPlus() ? "" : " Power-cycle your pedal to apply.";
+    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.${rebootNote}`, "ok");
   } catch (e) {
     setConnMsg(`Uninstall error: ${e.message}`, "err");
   } finally {
@@ -735,7 +837,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
 
   try {
     const res = await installEffectsToPedal(
-      queue.map(q => ({ fileName: q.fileName, bytes: q.bytes })),
+      queue.map(q => ({ fileName: q.fileName, bytes: q.bytes, zicBytes: q.zicBytes || null, zirBytes: q.zirBytes || null })),
       {
         autoRenumber: document.getElementById("autoRenumber").checked,
         verifyReadback: document.getElementById("verifyReadback").checked,
@@ -743,6 +845,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
         onProgress: (pct) => { upBar.style.width = pct + "%"; },
       }
     );
+    connectedIdentity = res.identity;
     updatePedalPill(res.identity, res.portName);
     updateDiskPill(res.diskUsage);
     flstRaw = res.flstRaw;
@@ -755,10 +858,18 @@ document.getElementById("installBtn").addEventListener("click", async () => {
       .filter(i => i.renumberedFrom !== null)
       .map(i => `${i.fileName}: ${hexId(i.renumberedFrom)}→${hexId(i.id)}`);
     const renumNote = renumList.length ? `\nAuto-renumbered: ${renumList.join(", ")}` : "";
+    const zicCnt = res.installed.filter(i => i.zicBytes).length;
+    const zirCnt = res.installed.filter(i => i.zirBytes).length;
+    const assetParts = [];
+    if (zicCnt) assetParts.push(`${zicCnt} .ZIC`);
+    if (zirCnt) assetParts.push(`${zirCnt} .ZIR`);
+    const assetNote = assetParts.length ? ` (+ ${assetParts.join(", ")})` : "";
     const names = res.installed.map(i => i.fileName).join(", ");
+    const rebootNote = (res.identity && res.identity.requiresZic) ? "" : "\nPower-cycle your pedal now!";
     upSt.className = "status ok";
-    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names}) and updated FLST_SEQ.ZT2.${renumNote}\nPower-cycle your pedal now!`;
+    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names})${assetNote} and updated FLST_SEQ.ZT2.${renumNote}${rebootNote}`;
     queue = [];
+    pendingCompanions.clear();
   } catch (e) {
     upSt.className = "status err";
     upSt.textContent = `Error: ${e.message}`;
@@ -780,6 +891,7 @@ document.getElementById("showUninstalled").addEventListener("change", renderEffe
 document.getElementById("autoRenumber").addEventListener("change", renderQueue);
 document.getElementById("clearStagedBtn").addEventListener("click", () => {
   queue = [];
+  pendingCompanions.clear();
   document.getElementById("dropNote").classList.add("hidden");
   renderQueue();
 });

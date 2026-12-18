@@ -15,16 +15,17 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
    python3 pedalize_zd2.py RACKCOMP.ZD2 --list
    python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
    ```
-2. **Cross-Load Effect (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one compatible Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR), remapping unsupported categories and avoiding Effect ID collisions. Download the adapted file or install it directly over USB.
+2. **Cross-Load Effect (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one compatible Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR or MS-50G+ / MS-60B+ / MS-70CDR+), remapping unsupported categories, avoiding Effect ID collisions, and auto-generating labeled 2,600-byte `.ZIC` icons for MS+ targets. Download the adapted file(s) or install directly over USB.
    ```sh
    python3 port_zd2.py AG_PUSL.ZD2
+   python3 port_zd2.py BAGGSEQ.ZD2 --target ms50gp
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
    ```
-3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` files, or install and uninstall effects right from your browser.
+3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects right from your browser.
 
 ## Installing the Patched `.ZD2`
 
-Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal** button, the built-in **Effect Loader / Downloader (`loader.html`)**, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2), or Zoom Effect Manager, then **power-cycle the pedal** so it indexes the new effect. Always back up your pedal first.
+Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal** button, the built-in **Effect Loader / Downloader (`loader.html`)**, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2), or Zoom Effect Manager. On FOUR / n-series pedals, **power-cycle the pedal** afterward so it indexes the new effect (MS-50G+ picks up changes without a power-cycle). Always back up your pedal first.
 
 - **Effect IDs:** When using **Install to Pedal**, the tool reads your pedal's live `FLST_SEQ.ZT2` and auto-renumbers on collision. For offline downloads, both tools auto-pick a deterministic ID from a safe custom range (`0x<grp>001000`–`0x<grp>007fff`), and you can expand the **Effect ID (for saving offline)** section to drag-and-drop a destination `FLST_SEQ.ZT2` file (or pass `--flst FLST_SEQ.ZT2` to the CLIs).
 - **If an Effect ID ever collides:** Selecting a category on the pedal will show only *"Missing effect / Not found"* and *"Bypass"*. Your pedal isn't harmed — simply uninstall the `.ZD2` you just added (`zoomzt2.py -U <FILE.ZD2>` or via Zoom Effect Manager) and power-cycle the pedal to restore all effects.
@@ -34,6 +35,8 @@ Install the patched `.ZD2` onto your pedal using the direct **Install to Pedal**
 - **Verified on hardware (Zoom G1X FOUR):**
   - `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). `VOL` sweeps cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
+- **Verified on hardware (Zoom MS-50G+, FW 1.40):**
+  - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are excluded/warned on MS+ targets.
 - **Confirmed G1X FOUR firmware limits & gotchas:**
   - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
   - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.

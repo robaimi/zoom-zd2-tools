@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 port_zd2.py - Cross-load Zoom .ZD2 effect files between compatible pedals
-(e.g. A1X FOUR, B3n, G3Xn, G5n -> G1X FOUR). Stdlib-only, zero dependencies.
+(e.g. A1X FOUR, B3n, G3Xn, G5n -> G1X FOUR or MS-50G+ / MS+). Stdlib-only, zero dependencies.
 
 Examples:
     python3 port_zd2.py AG_PUSL.ZD2
+    python3 port_zd2.py BAGGSEQ.ZD2 --target ms50gp
     python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2
     python3 port_zd2.py B_COMP.ZD2 --target g1xfour -o B_COMP_G.ZD2
 """
@@ -117,6 +118,33 @@ TARGETS: dict[str, dict] = {
         "require_b2_zero": False,
         "single_screen": False,
     },
+    "ms50gp": {
+        "label": "MS-50G+",
+        "clear_flags": {0x00: 0x03},
+        "or_flags": {0x00: 0x90},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x08, 0x09],
+        "require_b2_zero": False,
+        "single_screen": False,
+        "requires_zic": True,
+    },
+    "ms60bp": {
+        "label": "MS-60B+",
+        "clear_flags": {0x00: 0x03},
+        "or_flags": {0x00: 0x90},
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x08, 0x09],
+        "require_b2_zero": False,
+        "single_screen": False,
+        "requires_zic": True,
+    },
+    "ms70cdrp": {
+        "label": "MS-70CDR+",
+        "clear_flags": {0x00: 0x03},
+        "or_flags": {0x00: 0x90},
+        "groups": [0x01, 0x02, 0x03, 0x06, 0x07, 0x08, 0x09],
+        "require_b2_zero": False,
+        "single_screen": False,
+        "requires_zic": True,
+    },
 }
 
 
@@ -205,20 +233,127 @@ def suggest_port_id(
     return cand, "; ".join(reasons)
 
 
+FONT_5X7: dict[str, tuple[int, ...]] = {
+    " ": (0x00,0x00,0x00,0x00,0x00), "-": (0x08,0x08,0x08,0x08,0x08), ".": (0x00,0x60,0x60,0x00,0x00),
+    "/": (0x20,0x10,0x08,0x04,0x02), "+": (0x08,0x08,0x3E,0x08,0x08), "_": (0x40,0x40,0x40,0x40,0x40),
+    "0": (0x3E,0x51,0x49,0x45,0x3E), "1": (0x00,0x42,0x7F,0x40,0x00), "2": (0x42,0x61,0x51,0x49,0x46),
+    "3": (0x21,0x41,0x45,0x4B,0x31), "4": (0x18,0x14,0x12,0x7F,0x10), "5": (0x27,0x45,0x45,0x45,0x39),
+    "6": (0x3C,0x4A,0x49,0x49,0x30), "7": (0x01,0x71,0x09,0x05,0x03), "8": (0x36,0x49,0x49,0x49,0x36),
+    "9": (0x06,0x49,0x49,0x29,0x1E), "A": (0x7E,0x11,0x11,0x11,0x7E), "B": (0x7F,0x49,0x49,0x49,0x36),
+    "C": (0x3E,0x41,0x41,0x41,0x22), "D": (0x7F,0x41,0x41,0x22,0x1C), "E": (0x7F,0x49,0x49,0x49,0x41),
+    "F": (0x7F,0x09,0x09,0x09,0x01), "G": (0x3E,0x41,0x49,0x49,0x7A), "H": (0x7F,0x08,0x08,0x08,0x7F),
+    "I": (0x00,0x41,0x7F,0x41,0x00), "J": (0x20,0x40,0x41,0x3F,0x01), "K": (0x7F,0x08,0x14,0x22,0x41),
+    "L": (0x7F,0x40,0x40,0x40,0x40), "M": (0x7F,0x02,0x0C,0x02,0x7F), "N": (0x7F,0x04,0x08,0x10,0x7F),
+    "O": (0x3E,0x41,0x41,0x41,0x3E), "P": (0x7F,0x09,0x09,0x09,0x06), "Q": (0x3E,0x41,0x51,0x21,0x5E),
+    "R": (0x7F,0x09,0x19,0x29,0x46), "S": (0x46,0x49,0x49,0x49,0x31), "T": (0x01,0x01,0x7F,0x01,0x01),
+    "U": (0x3F,0x40,0x40,0x40,0x3F), "V": (0x1F,0x20,0x40,0x20,0x1F), "W": (0x3F,0x40,0x38,0x40,0x3F),
+    "X": (0x63,0x14,0x08,0x14,0x63), "Y": (0x07,0x08,0x70,0x08,0x07), "Z": (0x61,0x51,0x49,0x45,0x43),
+}
+
+
+def _render_zic_icon(w: int, h: int, label: str) -> bytes:
+    stripes = ((h - 1) >> 3) + 1
+    buf = bytearray(w * stripes)
+
+    def set_px(x: int, y: int) -> None:
+        if 0 <= x < w and 0 <= y < h:
+            buf[(y >> 3) * w + x] |= 1 << (y & 7)
+
+    for x in range(2, w - 2):
+        set_px(x, 0); set_px(x, 1); set_px(x, h - 2); set_px(x, h - 1)
+    for y in range(2, h - 2):
+        set_px(0, y); set_px(1, y); set_px(w - 2, y); set_px(w - 1, y)
+    for px, py in ((1,1),(2,2),(w-2,1),(w-3,2),(1,h-2),(2,h-3),(w-2,h-2),(w-3,h-3)):
+        set_px(px, py)
+
+    ky = round(h * 0.22)
+    r = max(4, round(w * 0.08))
+    for cx in (round(w * 0.28), round(w * 0.5), round(w * 0.72)):
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                d2 = dx * dx + dy * dy
+                if (r - 2) * (r - 2) <= d2 <= r * r:
+                    set_px(cx + dx, ky + dy)
+        for dy in range(-r + 2, 1):
+            set_px(cx, ky + dy)
+
+    fy0, fy1 = round(h * 0.74), round(h * 0.88)
+    fx0, fx1 = round(w * 0.22), round(w * 0.78)
+    for x in range(fx0, fx1 + 1):
+        set_px(x, fy0); set_px(x, fy1)
+    for y in range(fy0, fy1 + 1):
+        set_px(fx0, y); set_px(fx1, y)
+
+    clean = re.sub(r"[^A-Z0-9 ./+_-]", " ", (label or "EFFECT").upper()).strip() or "EFFECT"
+    scale = 2 if w >= 96 else 1
+    max_chars = max(4, (w - 10) // (6 * scale))
+    if len(clean) <= max_chars:
+        lines = [clean]
+    else:
+        sp = clean.rfind(" ", 0, max_chars + 1)
+        if sp > 0:
+            lines = [clean[:sp].strip(), clean[sp + 1 :].strip()[:max_chars]]
+        else:
+            lines = [clean[:max_chars], clean[max_chars : max_chars * 2]]
+
+    line_h = 7 * scale
+    gap = 3 * scale
+    total_h = len(lines) * line_h + (len(lines) - 1) * gap
+    start_y = round(h * 0.52 - total_h / 2)
+    for li, ln in enumerate(lines):
+        lw = len(ln) * 6 * scale - scale
+        start_x = round((w - lw) / 2)
+        y0 = start_y + li * (line_h + gap)
+        for ci, ch in enumerate(ln):
+            glyph = FONT_5X7.get(ch, FONT_5X7[" "])
+            x0 = start_x + ci * 6 * scale
+            for col, bits in enumerate(glyph):
+                for row in range(7):
+                    if bits & (1 << row):
+                        for sy in range(scale):
+                            for sx in range(scale):
+                                set_px(x0 + col * scale + sx, y0 + row * scale + sy)
+    return bytes(buf)
+
+
+def generate_zic(display_name: str) -> bytes:
+    """Generate a standard 2,600-byte MS+ ZBMP .ZIC icon file (72x97 + 102x128)."""
+    out = bytearray(2600)
+    out[0:4] = b"ZBMP"
+    struct.pack_into("<IHHHH", out, 4, 24, 72, 97, 102, 128)
+    out[32:968] = _render_zic_icon(72, 97, display_name)
+    out[968:2600] = _render_zic_icon(102, 128, display_name)
+    return bytes(out)
+
+
 def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[str]:
     warns = []
     tgt = TARGETS[target_key]
-    if raw[0x5F] == 0x0B and 0x0B not in tgt["groups"]:
+    upper = os.path.basename(filename).upper()
+    grp = raw[0x5F]
+    if grp == 0x0B and 0x0B not in tgt["groups"]:
         warns.append(
             f"PEDAL-category effects require an expression pedal, which {tgt['label']} does not have; "
             "remapping to another category disables expression-pedal control."
         )
+    if tgt.get("requires_zic"):
+        if grp == 0x14 or upper.startswith("MDL_"):
+            warns.append(
+                f"A1X acoustic resonance models (MDL_* / AG MODEL) rely on A1X-specific resonance data "
+                f"and are not supported on {tgt['label']}; non-resonance A1X effects (e.g. BAGGSEQ, PARAEQ2, DUAL_CMP) work normally."
+            )
+        if grp == 0x05:
+            warns.append(
+                f"{tgt['label']} has no standalone CABINET category (amps bundle cab IRs via .ZIR files)."
+            )
+        if upper.endswith("_LT.ZD2"):
+            warns.append(
+                f"MS+ amp models (*_LT.ZD2) also require a matching .ZIR cabinet impulse response file."
+            )
     if tgt["single_screen"]:
         n_params = parse_prme_param_count(raw)
-        upper = os.path.basename(filename).upper()
         if n_params > 4 and "1U" not in upper:
             warns.append(f"Has {n_params} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on {tgt['label']}.")
-        grp = raw[0x5F]
         is_big_origin = bool(raw[0x0C] & 0x01) and not bool(raw[0x0C] & 0x02)
         if is_big_origin and grp in (0x08, 0x09) and "3S" not in upper:
             warns.append(f"Delay/reverb from a G3n/G5n/B3n without '3S' in filename may exceed {tgt['label']} RAM.")
@@ -263,7 +398,9 @@ def port_zd2(
 
     out = bytearray(raw)
 
-    # 1. OR required target device flags into 0x0C..0x1F (preserves existing compatible bits)
+    # 1. Clear incompatible bits (e.g. FOUR/n bits on MS+) and OR target device flags into 0x0C..0x1F
+    for rel_off, mask in tgt.get("clear_flags", {}).items():
+        out[0x0C + rel_off] &= (~mask) & 0xFF
     for rel_off, mask in tgt["or_flags"].items():
         out[0x0C + rel_off] |= mask
 
@@ -317,6 +454,7 @@ def main() -> None:
     parser.add_argument("-n", "--name", help="Optional new display name (max 10 ASCII chars)")
     parser.add_argument("--id", help="Optional custom 32-bit hex Effect ID (default: keep if safe, else auto-pick)")
     parser.add_argument("--flst", help="Optional FLST_SEQ.ZT2 file to check against for Effect ID collisions")
+    parser.add_argument("--no-zic", action="store_true", help="Skip generating companion .ZIC icon on MS+ targets")
     parser.add_argument("-o", "--output", help="Output .ZD2 filename")
     args = parser.parse_args()
 
@@ -417,9 +555,17 @@ def main() -> None:
     with open(output_path, "wb") as f:
         f.write(patched)
 
+    zic_note = ""
+    if TARGETS[args.target].get("requires_zic") and not args.no_zic:
+        zic_path = os.path.splitext(output_path)[0] + ".ZIC"
+        zic_bytes = generate_zic(meta["display_name"])
+        with open(zic_path, "wb") as f:
+            f.write(zic_bytes)
+        zic_note = f" + {zic_path} ({len(zic_bytes)} B)"
+
     g_out = GROUPS[meta["target_group"]][0]
     print(
-        f"Wrote {output_path} ({len(patched)} B) | target={TARGETS[args.target]['label']} | "
+        f"Wrote {output_path} ({len(patched)} B){zic_note} | target={TARGETS[args.target]['label']} | "
         f"'{meta['display_name']}' | group={g_out} (0x{meta['target_group']:02x}) | "
         f"id=0x{meta['new_id']:08x} ({meta['id_reason']}) | crc=0x{meta['crc']:08x}"
     )

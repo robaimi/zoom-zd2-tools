@@ -1,4 +1,4 @@
-// Shared Zoom FOUR / n-series WebMIDI transport, Device Inquiry, FLST_SEQ.ZT2, and .ZD2 helpers.
+// Shared Zoom FOUR / n-series / MS+ WebMIDI transport, Device Inquiry, FLST_SEQ.ZT2, .ZIC, and .ZD2 helpers.
 // Zero external dependencies. Protocol derived from mungewell/zoom-zt2.
 (function (global) {
   "use strict";
@@ -24,9 +24,9 @@
     0x10: { key: "gce3",     label: "GCE-3",     family: "four" },
     0x15: { key: "a1four",   label: "A1 FOUR",   family: "four" },
     0x16: { key: "a1xfour",  label: "A1X FOUR",  family: "four" },
-    0x23: { key: "ms50gp",   label: "MS-50G+",   family: "msplus", unsupported: true },
-    0x26: { key: "ms70cdrp", label: "MS-70CDR+", family: "msplus", unsupported: true },
-    0x27: { key: "ms60bp",   label: "MS-60B+",   family: "msplus", unsupported: true },
+    0x23: { key: "ms50gp",   label: "MS-50G+",   family: "msplus", requiresZic: true },
+    0x26: { key: "ms70cdrp", label: "MS-70CDR+", family: "msplus", requiresZic: true },
+    0x27: { key: "ms60bp",   label: "MS-60B+",   family: "msplus", requiresZic: true },
   };
 
   const TARGET_LABELS = {};
@@ -289,9 +289,124 @@
       key: info ? info.key : null,
       label: info ? info.label : `Unknown Zoom (0x${modelByte.toString(16).padStart(2, "0")})`,
       familyType: info ? info.family : "unknown",
+      requiresZic: Boolean(info && info.requiresZic),
       unsupported: Boolean(info && info.unsupported),
       fw,
     };
+  }
+
+  function companionName(zd2Name, ext) {
+    return zd2Name.replace(/\.[^.]+$/, "") + "." + ext.toUpperCase();
+  }
+
+  // Minimal 5x7 uppercase/digit/symbol pixel font (5 columns, bit 0 = top row)
+  const FONT_5X7 = {
+    " ": [0x00,0x00,0x00,0x00,0x00], "-": [0x08,0x08,0x08,0x08,0x08], ".": [0x00,0x60,0x60,0x00,0x00],
+    "/": [0x20,0x10,0x08,0x04,0x02], "+": [0x08,0x08,0x3E,0x08,0x08], "_": [0x40,0x40,0x40,0x40,0x40],
+    "0": [0x3E,0x51,0x49,0x45,0x3E], "1": [0x00,0x42,0x7F,0x40,0x00], "2": [0x42,0x61,0x51,0x49,0x46],
+    "3": [0x21,0x41,0x45,0x4B,0x31], "4": [0x18,0x14,0x12,0x7F,0x10], "5": [0x27,0x45,0x45,0x45,0x39],
+    "6": [0x3C,0x4A,0x49,0x49,0x30], "7": [0x01,0x71,0x09,0x05,0x03], "8": [0x36,0x49,0x49,0x49,0x36],
+    "9": [0x06,0x49,0x49,0x29,0x1E], "A": [0x7E,0x11,0x11,0x11,0x7E], "B": [0x7F,0x49,0x49,0x49,0x36],
+    "C": [0x3E,0x41,0x41,0x41,0x22], "D": [0x7F,0x41,0x41,0x22,0x1C], "E": [0x7F,0x49,0x49,0x49,0x41],
+    "F": [0x7F,0x09,0x09,0x09,0x01], "G": [0x3E,0x41,0x49,0x49,0x7A], "H": [0x7F,0x08,0x08,0x08,0x7F],
+    "I": [0x00,0x41,0x7F,0x41,0x00], "J": [0x20,0x40,0x41,0x3F,0x01], "K": [0x7F,0x08,0x14,0x22,0x41],
+    "L": [0x7F,0x40,0x40,0x40,0x40], "M": [0x7F,0x02,0x0C,0x02,0x7F], "N": [0x7F,0x04,0x08,0x10,0x7F],
+    "O": [0x3E,0x41,0x41,0x41,0x3E], "P": [0x7F,0x09,0x09,0x09,0x06], "Q": [0x3E,0x41,0x51,0x21,0x5E],
+    "R": [0x7F,0x09,0x19,0x29,0x46], "S": [0x46,0x49,0x49,0x49,0x31], "T": [0x01,0x01,0x7F,0x01,0x01],
+    "U": [0x3F,0x40,0x40,0x40,0x3F], "V": [0x1F,0x20,0x40,0x20,0x1F], "W": [0x3F,0x40,0x38,0x40,0x3F],
+    "X": [0x63,0x14,0x08,0x14,0x63], "Y": [0x07,0x08,0x70,0x08,0x07], "Z": [0x61,0x51,0x49,0x45,0x43],
+  };
+
+  function renderZicIcon(w, h, label) {
+    const stripes = ((h - 1) >> 3) + 1;
+    const buf = new Uint8Array(w * stripes);
+    const setPx = (x, y) => {
+      if (x < 0 || x >= w || y < 0 || y >= h) return;
+      buf[(y >> 3) * w + x] |= (1 << (y & 7));
+    };
+    // Rounded 2px stompbox border
+    for (let x = 2; x < w - 2; x++) {
+      setPx(x, 0); setPx(x, 1); setPx(x, h - 2); setPx(x, h - 1);
+    }
+    for (let y = 2; y < h - 2; y++) {
+      setPx(0, y); setPx(1, y); setPx(w - 2, y); setPx(w - 1, y);
+    }
+    setPx(1, 1); setPx(2, 2); setPx(w - 2, 1); setPx(w - 3, 2);
+    setPx(1, h - 2); setPx(2, h - 3); setPx(w - 2, h - 2); setPx(w - 3, h - 3);
+    // Decorative top knob row & footswitch
+    const ky = Math.round(h * 0.22);
+    const r = Math.max(4, Math.round(w * 0.08));
+    for (const cx of [Math.round(w * 0.28), Math.round(w * 0.5), Math.round(w * 0.72)]) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= r * r && d2 >= (r - 2) * (r - 2)) setPx(cx + dx, ky + dy);
+        }
+      }
+      for (let dy = -r + 2; dy <= 0; dy++) setPx(cx, ky + dy);
+    }
+    // Footswitch box near bottom
+    const fy0 = Math.round(h * 0.74), fy1 = Math.round(h * 0.88);
+    const fx0 = Math.round(w * 0.22), fx1 = Math.round(w * 0.78);
+    for (let x = fx0; x <= fx1; x++) { setPx(x, fy0); setPx(x, fy1); }
+    for (let y = fy0; y <= fy1; y++) { setPx(fx0, y); setPx(fx1, y); }
+    // Centered 1- or 2-line label
+    const clean = (label || "EFFECT").toUpperCase().replace(/[^A-Z0-9 .\/+_-]/g, " ").trim() || "EFFECT";
+    const scale = w >= 96 ? 2 : 1;
+    const maxChars = Math.max(4, Math.floor((w - 10) / (6 * scale)));
+    const lines = [];
+    if (clean.length <= maxChars) {
+      lines.push(clean);
+    } else {
+      const sp = clean.lastIndexOf(" ", maxChars);
+      if (sp > 0) {
+        lines.push(clean.slice(0, sp).trim());
+        lines.push(clean.slice(sp + 1).trim().slice(0, maxChars));
+      } else {
+        lines.push(clean.slice(0, maxChars));
+        lines.push(clean.slice(maxChars, maxChars * 2));
+      }
+    }
+    const lineH = 7 * scale;
+    const gap = 3 * scale;
+    const totalH = lines.length * lineH + (lines.length - 1) * gap;
+    const startY = Math.round(h * 0.52 - totalH / 2);
+    lines.forEach((ln, li) => {
+      const lw = ln.length * 6 * scale - scale;
+      const startX = Math.round((w - lw) / 2);
+      const y0 = startY + li * (lineH + gap);
+      for (let ci = 0; ci < ln.length; ci++) {
+        const glyph = FONT_5X7[ln[ci]] || FONT_5X7[" "];
+        const x0 = startX + ci * 6 * scale;
+        for (let col = 0; col < 5; col++) {
+          const bits = glyph[col];
+          for (let row = 0; row < 7; row++) {
+            if (bits & (1 << row)) {
+              for (let sy = 0; sy < scale; sy++) {
+                for (let sx = 0; sx < scale; sx++) {
+                  setPx(x0 + col * scale + sx, y0 + row * scale + sy);
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+    return buf;
+  }
+
+  // Generate a standard 2,600-byte MS+ ZBMP .ZIC file (72x97 + 102x128 monochrome icons)
+  function generateZic(displayName) {
+    const out = new Uint8Array(2600);
+    writeAscii(out, 0, 4, "ZBMP");
+    writeU32(out, 4, 24); // header length
+    // Icon 0: 72x97
+    out[8] = 72; out[9] = 0; out[10] = 97; out[11] = 0;
+    // Icon 1: 102x128
+    out[12] = 102; out[13] = 0; out[14] = 128; out[15] = 0;
+    out.set(renderZicIcon(72, 97, displayName), 32);
+    out.set(renderZicIcon(102, 128, displayName), 968);
+    return out;
   }
 
   function bytesToBase64(bytes) {
@@ -542,25 +657,21 @@
     const access = await navigator.requestMIDIAccess({ sysex: true });
     const inputs = Array.from(access.inputs.values());
     const outputs = Array.from(access.outputs.values());
-    const msPlus = inputs.find(p => /ZOOM\s+MS\s+Plus/i.test(p.name));
-    const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
-    const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name) && !/MS\s+Plus/i.test(p.name));
+    const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name));
+    const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name));
     if (!zIn || !zOut) {
-      if (msPlus) {
-        throw new Error(`Found ${msPlus.name}, which is an MS Plus pedal (requires .ZIC/.ZIR assets and is not supported here yet).`);
-      }
-      throw new Error("No Zoom FOUR / n-series MIDI device found. Connect via USB data cable and power on the pedal.");
+      throw new Error("No Zoom MIDI device found. Connect your FOUR, n-series, or MS+ pedal via USB data cable and power it on.");
     }
     return new ZoomMidiClient(zIn, zOut);
   }
 
   /**
-   * Pre-flight verified installer for 1 or more .ZD2 files in a single USB MIDI session:
+   * Pre-flight verified installer for 1 or more .ZD2 files (+ optional .ZIC/.ZIR) in a single USB MIDI session:
    * 1. Identifies connected pedal via Universal Device Inquiry & validates expectedTargetKey.
    * 2. Downloads live FLST_SEQ.ZT2, disk usage, and file sizes.
-   * 3. Checks flash headroom (accounting for replacements + 16 KB margin).
+   * 3. Checks flash headroom (accounting for replacements + companion .ZIC/.ZIR + 16 KB margin).
    * 4. Checks live Effect ID collisions (auto-renumbering if autoRenumber=true).
-   * 5. Uploads each .ZD2 (with optional CRC readback verification) and updates FLST_SEQ.ZT2 once.
+   * 5. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once.
    */
   async function installEffectsToPedal(rawItems, opts = {}) {
     if (!rawItems || !rawItems.length) throw new Error("No .ZD2 files to install.");
@@ -575,7 +686,7 @@
     const items = rawItems.map(it => {
       const meta = parseZd2Meta(it.bytes, it.fileName);
       if (!meta.crcOk) throw new Error(`${meta.fileName}: invalid .ZD2 CRC32 checksum.`);
-      return meta;
+      return { ...meta, zicBytes: it.zicBytes || null, zirBytes: it.zirBytes || null };
     });
 
     onStatus("Connecting to pedal...");
@@ -583,9 +694,7 @@
     const client = await connectPedal();
 
     return await client.withSession(async (identity) => {
-      if (identity && identity.unsupported) {
-        throw new Error(`Connected pedal is ${identity.label}, which requires .ZIC/.ZIR assets and is not supported here.`);
-      }
+      const needZic = Boolean((identity && identity.requiresZic) || opts.includeZic);
 
       if (expectedTargetKey) {
         const expectedLabel = TARGET_LABELS[expectedTargetKey] || expectedTargetKey;
@@ -615,15 +724,26 @@
       cacheFlst(liveRaw);
       const sizes = await client.fileList();
 
-      // Check flash space (net delta accounting for replacing existing files)
+      // Resolve companion .ZIC/.ZIR bytes & check flash space (net delta accounting for replacements)
       let netBytesNeeded = 0;
       const seenNames = new Set();
-      for (const it of items) {
-        const upper = it.fileName.toUpperCase();
-        const existingSz = (!seenNames.has(upper) && sizes.has(upper)) ? sizes.get(upper) : 0;
-        seenNames.add(upper);
-        netBytesNeeded += (it.bytes.length - existingSz);
-      }
+      const addFileDelta = (fname, len) => {
+        const u = fname.toUpperCase();
+        const existingSz = (!seenNames.has(u) && sizes.has(u)) ? sizes.get(u) : 0;
+        seenNames.add(u);
+        netBytesNeeded += (len - existingSz);
+      };
+      const prepared = items.map(it => {
+        const zicName = companionName(it.fileName, "ZIC");
+        const zirName = companionName(it.fileName, "ZIR");
+        const zicBytes = it.zicBytes || (needZic ? generateZic(it.displayName) : null);
+        const zicAuto = Boolean(!it.zicBytes && needZic);
+        const zirBytes = it.zirBytes || null;
+        addFileDelta(it.fileName, it.bytes.length);
+        if (zicBytes) addFileDelta(zicName, zicBytes.length);
+        if (zirBytes) addFileDelta(zirName, zirBytes.length);
+        return { ...it, zicName, zicBytes, zicAuto, zirName, zirBytes };
+      });
       if (du && (du.avail - netBytesNeeded) < FLASH_HEADROOM_BYTES) {
         const needKb = Math.ceil((netBytesNeeded + FLASH_HEADROOM_BYTES) / 1024);
         const freeKb = Math.floor(du.avail / 1024);
@@ -639,7 +759,7 @@
       }
 
       const plan = [];
-      for (const it of items) {
+      for (const it of prepared) {
         const upper = it.fileName.toUpperCase();
         const origId = it.id >>> 0;
         let finalId = origId;
@@ -667,10 +787,15 @@
           id: finalId,
           renumberedFrom,
           replaced,
+          zicName: it.zicName,
+          zicBytes: it.zicBytes,
+          zicAuto: it.zicAuto,
+          zirName: it.zirName,
+          zirBytes: it.zirBytes,
         });
       }
 
-      // Upload each .ZD2
+      // Upload each .ZD2 (and companion .ZIC / .ZIR when present)
       const totalFiles = plan.length;
       for (let i = 0; i < totalFiles; i++) {
         const p = plan[i];
@@ -678,7 +803,7 @@
         const spanPct = Math.max(1, Math.round(68 / totalFiles));
         onStatus(`Uploading ${p.fileName} (${i + 1}/${totalFiles})...`);
         await client.fileUpload(p.fileName, p.bytes, (sent, total) => {
-          onProgress(basePct + Math.round((sent / total) * spanPct * (verifyReadback ? 0.7 : 1)));
+          onProgress(basePct + Math.round((sent / total) * spanPct * (verifyReadback ? 0.65 : 0.85)));
         });
 
         if (verifyReadback) {
@@ -689,6 +814,17 @@
           }
         }
         sizes.set(p.fileName.toUpperCase(), p.bytes.length);
+
+        if (p.zicBytes) {
+          onStatus(`Uploading ${p.zicName} (${i + 1}/${totalFiles})...`);
+          await client.fileUpload(p.zicName, p.zicBytes);
+          sizes.set(p.zicName.toUpperCase(), p.zicBytes.length);
+        }
+        if (p.zirBytes) {
+          onStatus(`Uploading ${p.zirName} (${i + 1}/${totalFiles})...`);
+          await client.fileUpload(p.zirName, p.zirBytes);
+          sizes.set(p.zirName.toUpperCase(), p.zirBytes.length);
+        }
         workingFlst = flstAddEffect(workingFlst, p.fileName, p.version, p.id);
       }
 
@@ -737,6 +873,8 @@
     rewriteZd2Id,
     pickFreeId,
     parseIdentityReply,
+    companionName,
+    generateZic,
     bytesToBase64,
     base64ToBytes,
     downloadBlob,
