@@ -1074,7 +1074,7 @@
       const known = new Set(current ? flstSharedIds(current) : []);
       const shared = flstSharedIds(backup).filter(s => !known.has(s));
       if (shared.length) {
-        msg.push(`WARNING: effects in this backup share an Effect ID (${shared.length}):\n${listNames(shared)}\nShared IDs can stop effects from loading. Continue if the pedal worked normally when this backup was saved.`);
+        msg.push(`WARNING: effects in this backup share an Effect ID (${shared.length}):\n${listNames(shared)}\nShared IDs can hide an effect or break the effect list, depending on the pedal.`);
       }
       if (missing.length) {
         msg.push(`WARNING: not on the pedal, so left out of the restored index (${missing.length}):\n${listNames(missing, 40)}\nIf these should be on the pedal, cancel, reconnect it and try again.`);
