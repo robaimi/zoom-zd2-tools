@@ -367,12 +367,12 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218g"></script>
+<script src="zoom_midi.js?v=20261218h"></script>
 <script>
 const {
   crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
   USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
-  checkDisplayName, clickOnKey, checkZd2, confirmSourceChecksum,
+  checkDisplayName, clickOnKey, checkZd2,
   TARGETS, describeZd2Compatibility, isAlreadyCompatible,
 } = ZoomMidi;
 
@@ -721,8 +721,7 @@ function handleBytes(raw, fileName) {
         `<span>Group: <b>${escapeHtml(origGroupName)} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
         `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
         `<span>Built for: <b>${compat.summary}</b></span>` +
-        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "") +
-        (checksum === "mismatch" ? `<span style="color:var(--warn);">Checksum: <b>doesn't match</b>, so the file may be damaged</span>` : "");
+        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "");
 
       const targetKey = targetPedalSel.value;
       populateGroups(targetKey, defaultTargetGroup(origGroup, targetKey));
@@ -811,7 +810,7 @@ function runPortFromForm() {
 
 document.getElementById("portBtn").addEventListener("click", () => {
   const stEl = document.getElementById("portStatus");
-  if (!loaded || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
+  if (!loaded) return;
   try {
     const { out, outFile, targetKey, targetGroup, newId, newCrc, zicName, zicBytes } = runPortFromForm();
 
@@ -847,7 +846,7 @@ installPedalBtn.addEventListener("click", async () => {
   const stEl = document.getElementById("portStatus");
   const progEl = document.getElementById("installProgress");
   const barEl = document.getElementById("installProgressBar");
-  if (!loaded || installing || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
+  if (!loaded || installing) return;
   installing = true;
   installPedalBtn.disabled = true;
   document.getElementById("portBtn").disabled = true;

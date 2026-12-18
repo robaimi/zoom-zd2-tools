@@ -356,21 +356,22 @@
     return off === end && end > 0x80;
   }
 
-  // Returns "ok", "known" (a stock file listed above) or "mismatch". Throws if the file is cut short.
+  // Returns "ok", or "known" for a stock file listed above. Throws if the file is damaged or built wrong.
   function checkZd2(bytes, fileName) {
-    if (!zd2BlocksComplete(bytes)) {
-      throw new Error(`${fileName}: the file is cut short or damaged (its data blocks don't end where they should).`);
+    const header = readU32(bytes, 4);
+    if (header !== 120) {
+      throw new Error(`${fileName}: the header length at 0x04 is ${header}, not 120. The file is damaged or built wrong.`);
     }
-    if (readU32(bytes, 8) === ((crc32(bytes, 12, bytes.length - 16) ^ 0xFFFFFFFF) >>> 0)) return "ok";
+    if (!zd2BlocksComplete(bytes)) {
+      throw new Error(`${fileName}: the data blocks don't end 16 bytes before the end of the file. The file is cut short, damaged or built wrong.`);
+    }
+    const stored = readU32(bytes, 8);
+    const expected = (crc32(bytes, 12, bytes.length - 16) ^ 0xFFFFFFFF) >>> 0;
+    if (stored === expected) return "ok";
     const key = fileName.toUpperCase();
     const known = Object.hasOwn(KNOWN_ZOOM_FILES, key) && KNOWN_ZOOM_FILES[key];
-    return known && known[0] === bytes.length && known[1] === crc32(bytes) ? "known" : "mismatch";
-  }
-
-  // For Pedalize and Cross-Load, which always write a new checksum.
-  function confirmSourceChecksum(fileName, checksum, confirmFn = (m) => global.confirm(m)) {
-    return checksum !== "mismatch" || confirmFn(
-      `Checksum doesn't match: ${fileName}\n\nThe file may be damaged. The new file will get a valid checksum, which would hide that.\n\nUse it anyway?`);
+    if (known && known[0] === bytes.length && known[1] === crc32(bytes)) return "known";
+    throw new Error(`${fileName}: the checksum at 0x08 is ${hexId(stored)}, but the contents give ${hexId(expected)}. The file is damaged, or was edited without updating the checksum. If it is an unmodified Zoom file, please open an issue on GitHub.`);
   }
 
   function parseZd2Meta(bytes, fileName) {
@@ -1218,7 +1219,7 @@
    * 2. Downloads live FLST_SEQ.ZT2, disk usage, and file sizes.
    * 3. Checks flash headroom (accounting for replacements + companion .ZIC/.ZIR + 16 KB margin).
    * 4. Checks live Effect ID collisions (auto-renumbering if autoRenumber=true).
-   * 5. Asks before installing a file whose checksum doesn't match, unless it is a known Zoom file going on unchanged.
+   * 5. Asks before renumbering a known Zoom file, which replaces its checksum.
    * 6. Uploads each .ZD2 (plus .ZIC/.ZIR on MS+ pedals, with optional CRC readback verification) and updates FLST_SEQ.ZT2 once (always read back).
    */
   async function installEffectsToPedal(rawItems, opts = {}) {
@@ -1230,7 +1231,7 @@
     const onProgress = opts.onProgress || (() => {});
     const confirmFn = opts.confirmFn || ((m) => global.confirm(m));
 
-    // Validate files locally first; parseZd2Meta() throws if one is cut short
+    // Validate files locally first; parseZd2Meta() throws if one is damaged or built wrong
     const items = rawItems.map(it => {
       assertPedalFileName(it.fileName);
       const meta = parseZd2Meta(it.bytes, it.fileName);
@@ -1342,19 +1343,11 @@
         });
       }
 
-      // A bad checksum is never corrected without asking. Renumbering rewrites it, so that asks even for a known file.
-      const suspect = plan.filter(p => p.checksum === "mismatch");
-      const rewritten = plan.filter(p => p.checksum !== "ok" && p.renumberedFrom !== null);
-      if (suspect.length || rewritten.length) {
-        const parts = [];
-        if (suspect.length) {
-          parts.push(`Checksum doesn't match:\n${suspect.map(p => p.fileName).join("\n")}\n\nThe file may be damaged, and a damaged effect may not work on the pedal.`);
-        }
-        if (rewritten.length) {
-          const list = rewritten.map(p => `${p.fileName}${p.checksum === "known" ? " (known Zoom file)" : ""}: ${hexId(p.renumberedFrom)} to ${hexId(p.id)}`);
-          parts.push(`Effect ID already in use, so these would be changed:\n${list.join("\n")}\n\nThe copy on the pedal would get a new ID and a new, valid checksum in place of the one that doesn't match.`);
-        }
-        if (!confirmFn(`${parts.join("\n\n")}\n\nInstall anyway?`)) {
+      // Renumbering writes a new checksum. Never do that silently to a known file whose own doesn't match.
+      const rewritten = plan.filter(p => p.checksum === "known" && p.renumberedFrom !== null);
+      if (rewritten.length) {
+        const list = rewritten.map(p => `${p.fileName}: ${hexId(p.renumberedFrom)} to ${hexId(p.id)}`).join("\n");
+        if (!confirmFn(`Effect ID already in use, so these known Zoom files would be changed:\n${list}\n\nThe copy on the pedal would get a new ID and a new, valid checksum in place of Zoom's, which doesn't match.\n\nInstall anyway?`)) {
           throw new Error("Install cancelled. Nothing was written.");
         }
       }
@@ -1456,7 +1449,6 @@
     flstRemoveEffect,
     KNOWN_ZOOM_FILES,
     checkZd2,
-    confirmSourceChecksum,
     parseZd2Meta,
     rewriteZd2Id,
     pickFreeId,

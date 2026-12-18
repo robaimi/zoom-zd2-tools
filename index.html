@@ -377,12 +377,12 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218g"></script>
+<script src="zoom_midi.js?v=20261218h"></script>
 <script>
 const {
   crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
   USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
-  checkDisplayName, clickOnKey, checkZd2, confirmSourceChecksum,
+  checkDisplayName, clickOnKey, checkZd2,
 } = ZoomMidi;
 
 const G1X_HEADER_FLAGS = new Uint8Array([
@@ -690,8 +690,7 @@ function handleBytes(raw, fileName) {
         `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
         `<span>Group: <b>${escapeHtml(origGroup)}</b></span>` +
         `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
-        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "") +
-        (checksum === "mismatch" ? `<span style="color:var(--warn);">Checksum: <b>doesn't match</b>, so the file may be damaged</span>` : "");
+        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "");
 
       const listEl = document.getElementById("paramList");
       listEl.innerHTML = "";
@@ -819,7 +818,7 @@ function buildPatchedZd2() {
 
 document.getElementById("patchBtn").addEventListener("click", () => {
   const stEl = document.getElementById("patchStatus");
-  if (!loaded || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
+  if (!loaded) return;
   try {
     const { out, outFile, newId, targetIdx, nativeMax, desiredMax, newCrc } = buildPatchedZd2();
 
@@ -857,7 +856,7 @@ installPedalBtn.addEventListener("click", async () => {
   const stEl = document.getElementById("patchStatus");
   const progEl = document.getElementById("installProgress");
   const barEl = document.getElementById("installProgressBar");
-  if (!loaded || installing || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
+  if (!loaded || installing) return;
   installing = true;
   installPedalBtn.disabled = true;
   document.getElementById("patchBtn").disabled = true;

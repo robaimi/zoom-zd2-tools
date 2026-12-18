@@ -1,4 +1,4 @@
-// Files whose header checksum doesn't match: known stock files, unknown files and cut-short files.
+// File checks: header length, block layout, checksum, and the stock files known to have a wrong one.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -61,57 +61,57 @@ test("name, size and contents must all match the list", (t) => {
   const bytes = staleZd2();
   listAsKnown(t, "STALE.ZD2", bytes);
   assert.equal(Z.checkZd2(bytes, "stale.zd2"), "known");
-  assert.equal(Z.checkZd2(bytes, "RENAMED.ZD2"), "mismatch");
-  assert.equal(Z.checkZd2(bytes, "constructor"), "mismatch");
-  const damaged = bytes.slice();
-  damaged[600] ^= 1;
-  assert.equal(Z.checkZd2(damaged, "STALE.ZD2"), "mismatch");
+  const body = bytes.slice();
+  body[600] ^= 1;
   const trailer = bytes.slice();
   trailer[trailer.length - 1] ^= 1;
-  assert.equal(Z.checkZd2(trailer, "STALE.ZD2"), "mismatch");
+  for (const [b, name] of [[bytes, "RENAMED.ZD2"], [bytes, "constructor"], [body, "STALE.ZD2"], [trailer, "STALE.ZD2"]]) {
+    assert.throws(() => Z.checkZd2(b, name), /checksum at 0x08/);
+  }
 });
 
-test("an unknown mismatch asks first, and Cancel writes nothing", async () => {
-  const p = makePedal(STOCK).connect();
-  const { asked, done } = install("STALE.ZD2", staleZd2(), false);
-  await assert.rejects(done, /Nothing was written/);
-  assert.equal(asked.length, 1);
-  assert.match(asked[0], /STALE\.ZD2/);
-  assert.match(asked[0], /may be damaged/);
-  assert.deepEqual(p.writes, []);
+test("a listed name with a correct checksum is an ordinary good file", (t) => {
+  listAsKnown(t, "STALE.ZD2", staleZd2());
+  assert.equal(Z.checkZd2(Z.rewriteZd2Id(staleZd2(), NEW_ID), "STALE.ZD2"), "ok");
 });
 
-test("an unknown mismatch installs unchanged after OK", async () => {
-  const p = makePedal(STOCK).connect();
-  const bytes = staleZd2();
-  await install("STALE.ZD2", bytes, true).done;
-  assert.deepEqual(p.files.get("STALE.ZD2"), bytes);
+test("bad files are refused before connecting, and the error says why", async () => {
+  const header = fakeZd2(NEW_ID);
+  Z.writeU32(header, 4, 1285);
+  const recut = Z.rewriteZd2Id(fakeZd2(NEW_ID).slice(0, 1000), NEW_ID);
+  const cases = [
+    [header, /header length at 0x04 is 1285/],
+    [fakeZd2(NEW_ID).slice(0, 1000), /data blocks don't end/],
+    [recut, /data blocks don't end/], // even with a valid checksum
+    [staleZd2(), /checksum at 0x08 is 0x[0-9a-f]{8}, but the contents give 0x[0-9a-f]{8}/],
+  ];
+  for (const [bytes, why] of cases) {
+    const p = makePedal(STOCK).connect();
+    p.output.send = () => assert.fail("pedal contacted");
+    const { asked, done } = install("BAD.ZD2", bytes, true);
+    await assert.rejects(done, why);
+    assert.deepEqual(asked, []);
+  }
 });
 
-test("one bad file in a batch is named, and Cancel installs none of them", async () => {
+test("one bad file in a batch stops the whole batch", async () => {
   const p = makePedal(STOCK).connect();
-  const asked = [];
   await assert.rejects(Z.installEffectsToPedal(
     [{ fileName: "GOOD.ZD2", bytes: fakeZd2(0x07001111) }, { fileName: "STALE.ZD2", bytes: staleZd2() }],
-    { backupFn: () => {}, confirmFn: (m) => { asked.push(m); return false; } }), /Nothing was written/);
-  assert.match(asked[0], /STALE/);
-  assert.doesNotMatch(asked[0], /GOOD/);
+    { backupFn: () => {}, confirmFn: () => true }), /^Error: STALE/);
   assert.deepEqual(p.writes, []);
 });
 
-test("renumbering never corrects a checksum without asking, even for a known file", async (t) => {
+test("renumbering a known file asks before replacing its checksum", async (t) => {
   const bytes = staleZd2(0x02000010); // same ID as AG_PUSL
-  for (const known of [false, true]) {
-    if (known) listAsKnown(t, "STALE.ZD2", bytes);
-    const p = makePedal(STOCK).connect();
-    const no = install("STALE.ZD2", bytes, false);
-    await assert.rejects(no.done, /Nothing was written/);
-    assert.match(no.asked[0], /new, valid checksum/);
-    assert.equal(/may be damaged/.test(no.asked[0]), !known);
-    assert.deepEqual(p.writes, []);
-    await install("STALE.ZD2", bytes, true).done;
-    assert.equal(Z.checkZd2(p.files.get("STALE.ZD2"), "STALE.ZD2"), "ok");
-  }
+  listAsKnown(t, "STALE.ZD2", bytes);
+  const p = makePedal(STOCK).connect();
+  const no = install("STALE.ZD2", bytes, false);
+  await assert.rejects(no.done, /Nothing was written/);
+  assert.match(no.asked[0], /new, valid checksum/);
+  assert.deepEqual(p.writes, []);
+  await install("STALE.ZD2", bytes, true).done;
+  assert.equal(Z.checkZd2(p.files.get("STALE.ZD2"), "STALE.ZD2"), "ok");
 });
 
 test("a good file that is renumbered does not mention checksums", async () => {
@@ -121,47 +121,31 @@ test("a good file that is renumbered does not mention checksums", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("a cut-short file is refused at every length, before connecting", async () => {
+test("a cut-short file is refused at every length", () => {
   const bytes = fakeZd2(NEW_ID);
   for (let n = 0; n < bytes.length; n++) {
-    assert.throws(() => Z.parseZd2Meta(bytes.subarray(0, n), "CUT.ZD2"), /cut short|not a valid/);
+    assert.throws(() => Z.parseZd2Meta(bytes.subarray(0, n), "CUT.ZD2"), /data blocks don't end|not a valid/);
   }
-  const p = makePedal(STOCK).connect();
-  p.output.send = () => assert.fail("pedal contacted");
-  const { asked, done } = install("CUT.ZD2", bytes.slice(0, 1000), true);
-  await assert.rejects(done, /cut short/);
-  assert.deepEqual(asked, []);
 });
 
-test("a cut-short file is refused even if its checksum was recomputed", () => {
-  const cut = Z.rewriteZd2Id(fakeZd2(NEW_ID).slice(0, 1000), NEW_ID);
-  assert.throws(() => Z.checkZd2(cut, "CUT.ZD2"), /cut short/);
-});
-
-test("Pedalize and Cross-Load ask only about an unknown mismatch", () => {
-  const asked = [];
-  const no = (m) => { asked.push(m); return false; };
-  assert.equal(Z.confirmSourceChecksum("A.ZD2", "ok", no), true);
-  assert.equal(Z.confirmSourceChecksum("A.ZD2", "known", no), true);
-  assert.equal(Z.confirmSourceChecksum("A.ZD2", "mismatch", no), false);
-  assert.equal(asked.length, 1);
-});
-
-test("the known-file list and checks match both CLIs", () => {
+test("the known-file list, checks and error messages match both CLIs", () => {
   const good = fakeZd2(NEW_ID);
   const badTag = good.slice();
   badTag[0x80] = 0;
-  const cases = [good, staleZd2(), good.slice(0, 1000), good.slice(0, 0x90), good.slice(0, 0x80), badTag];
-  const js = cases.map(b => { try { return Z.checkZd2(b, "X.ZD2"); } catch { return "refused"; } });
-  assert.deepEqual(js, ["ok", "mismatch", "refused", "refused", "refused", "refused"]);
+  const badHeader = good.slice();
+  badHeader[4] = 121;
+  const cases = [good, badHeader, staleZd2(), good.slice(0, 1000), good.slice(0, 0x90), good.slice(0, 0x80), badTag];
+  const js = cases.map(b => { try { return Z.checkZd2(b, "X.ZD2"); } catch (e) { return e.message; } });
+  assert.equal(js[0], "ok");
+  assert.ok(js.slice(1).every(m => m.startsWith("X.ZD2: ")), js.join("\n"));
   const py = `import base64, json, sys
 import pedalize_zd2, port_zd2
 cases = [base64.b64decode(c) for c in json.load(sys.stdin)]
 def check(m, raw):
     try:
         return m.check_zd2(raw, "X.ZD2")
-    except ValueError:
-        return "refused"
+    except ValueError as e:
+        return str(e)
 out = [[m.KNOWN_ZOOM_FILES, [check(m, c) for c in cases]] for m in (pedalize_zd2, port_zd2)]
 print(json.dumps(out))`;
   const input = JSON.stringify(cases.map(b => Buffer.from(b).toString("base64")));

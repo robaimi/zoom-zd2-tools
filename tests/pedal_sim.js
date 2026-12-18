@@ -131,6 +131,7 @@ class PedalSim {
 function fakeZd2(id, displayName = "TestFX") {
   const b = new Uint8Array(1200).fill(0xA5);
   b.fill(0, 0, 0x80);
+  Z.writeU32(b, 4, 120);
   Z.writeAscii(b, 0x80, 4, "DATA");
   Z.writeU32(b, 0x84, b.length - 16 - 0x88);
   Z.writeAscii(b, 0, 4, "ZDLF");

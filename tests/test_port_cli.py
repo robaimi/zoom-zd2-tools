@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "port_zd2.py"
 
 def fake_zd2() -> bytes:
     b = bytearray(400)
-    b[0:4] = b"ZDLF"
+    b[0:8] = b"ZDLF" + struct.pack("<I", 120)
     b[0x0C], b[0x12], b[0x5F] = 0x02, 0x01, 0x02
     struct.pack_into("<I", b, 0x60, 0x02000010)
     b[0x64:0x6A] = b"TestFX"

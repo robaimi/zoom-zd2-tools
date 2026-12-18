@@ -75,36 +75,31 @@ def zd2_blocks_complete(raw: bytes) -> bool:
 
 
 def check_zd2(raw: bytes, path: str) -> str:
-    """Return "ok", "known" (a stock file listed above) or "mismatch". Raise if the file is cut short."""
+    """Return "ok", or "known" for a stock file listed above. Raise if the file is damaged or built wrong."""
     name = os.path.basename(path)
     if len(raw) < 0x80 or raw[:4] != b"ZDLF":
         raise ValueError("Not a valid .ZD2 (ZDLF) file")
+    header, stored = struct.unpack_from("<2I", raw, 4)
+    if header != 120:
+        raise ValueError(f"{name}: the header length at 0x04 is {header}, not 120. The file is damaged or built wrong.")
     if not zd2_blocks_complete(raw):
-        raise ValueError(f"{name}: the file is cut short or damaged (its data blocks don't end where they should).")
-    if struct.unpack_from("<I", raw, 8)[0] == zlib.crc32(raw[12:-16]) ^ 0xFFFFFFFF:
+        raise ValueError(f"{name}: the data blocks don't end 16 bytes before the end of the file. "
+                         "The file is cut short, damaged or built wrong.")
+    expected = zlib.crc32(raw[12:-16]) ^ 0xFFFFFFFF
+    if stored == expected:
         return "ok"
-    return "known" if KNOWN_ZOOM_FILES.get(name.upper()) == (len(raw), zlib.crc32(raw)) else "mismatch"
+    if KNOWN_ZOOM_FILES.get(name.upper()) == (len(raw), zlib.crc32(raw)):
+        return "known"
+    raise ValueError(f"{name}: the checksum at 0x08 is 0x{stored:08x}, but the contents give 0x{expected:08x}. "
+                     "The file is damaged, or was edited without updating the checksum. "
+                     "If it is an unmodified Zoom file, please open an issue on GitHub.")
 
 
-def confirm_source_checksum(raw: bytes, path: str, accept: bool) -> None:
-    """The output always gets a valid checksum, so never let that hide a source that didn't have one."""
-    status = check_zd2(raw, path)
-    name = os.path.basename(path)
-    if status == "known":
-        print(f"Note: {name} is a known Zoom file whose checksum doesn't match. The new file gets a valid one.", file=sys.stderr)
-    elif status == "mismatch":
-        print(f"Warning: {name}: checksum doesn't match, so the file may be damaged. "
-              "The new file gets a valid one, which would hide that.", file=sys.stderr)
-        if accept:
-            return
-        if not sys.stdin.isatty():
-            sys.exit("Error: stopped because of the checksum (use --accept-bad-checksum to continue anyway)")
-        try:
-            answer = input("Use it anyway? [y/N]: ").strip().lower()
-        except (KeyboardInterrupt, EOFError):
-            answer = ""
-        if answer not in ("y", "yes"):
-            sys.exit("Cancelled. Nothing was written.")
+def check_source(raw: bytes, path: str) -> None:
+    """The output always gets a valid checksum, so say so when the source didn't have one."""
+    if check_zd2(raw, path) == "known":
+        print(f"Note: {os.path.basename(path)} is a known Zoom file whose checksum doesn't match. "
+              "The new file gets a valid one.", file=sys.stderr)
 
 
 # Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora)
@@ -545,13 +540,12 @@ def main() -> None:
     parser.add_argument("--flst", help="Optional FLST_SEQ.ZT2 file to check against for Effect ID collisions")
     parser.add_argument("--no-zic", action="store_true", help="Skip generating companion .ZIC icon on MS+ targets")
     parser.add_argument("-o", "--output", help="Output .ZD2 filename (default: source name, in a <target>/ subfolder if it would overwrite the source)")
-    parser.add_argument("--accept-bad-checksum", action="store_true", help="Use a source file whose checksum doesn't match without asking")
     args = parser.parse_args()
 
     with open(args.input, "rb") as f:
         raw = f.read()
 
-    confirm_source_checksum(raw, args.input, args.accept_bad_checksum)
+    check_source(raw, args.input)
 
     flst_ids: dict[int, str] = {}
     if args.flst:

@@ -24,7 +24,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - **Header target flags (`0x0C..0x1F`):** G1X FOUR visibility uses `07000000 01000100 00000000 80000000 00000000` (notably `0x10 = 0x01`, `0x18 = 0x80`). Keep optional (`--keep-flags` / unchecked in UI) for other pedals (B1X FOUR, A1X FOUR, G3Xn, G5n).
 - **MS-50G+ / MS+ rules (hardware-verified on MS-50G+ FW 1.40):** Same TI C6000 ELF DSP (`e_machine = 0x8C`), same `F0 52 00 6E` SysEx protocol, and same 8,502-byte `FLST_SEQ.ZT2`. Cross-loading non-resonance A1X/A1 FOUR effects clears FOUR/n bits (`0x03`) at `0x0C`, sets `0x90`, and pairs `<STEM>.ZD2` with a 2,600-byte `ZBMP` `<STEM>.ZIC` (`72×97` + `102×128`, 8-px vertical stripes, bit 0 = top, 1 = lit). Non-zero ID byte 2 (e.g. `0x02400030`) works on MS-50G+. Neither MS-50G+ nor G1X FOUR requires a power-cycle after uploading (exiting PC mode re-indexes `FLST_SEQ.ZT2`). A1X `MDL_*` acoustic resonance models (`0x14 AG MODEL`) are not supported on MS+.
 - **Checksum (`0x08`):** Inverted CRC32 over `raw[12:-16]`: `crc32(out[12:-16]) ^ 0xFFFFFFFF`. Nine stock files don't match (`KNOWN_ZOOM_FILES`). Whether the pedal checks it is untested.
-- **Blocks:** Tagged blocks run from `0x80` and end exactly 16 bytes before the end of the file in all 1,361 distinct stock files. The length field at `0x04` is 120 even in mismatched files, so it can't detect a cut-short file.
+- **Blocks:** Tagged blocks run from `0x80` and end exactly 16 bytes before the end of the file in all 1,361 distinct stock files. The length field at `0x04` covers only the header (120 in the nine mismatched files and in the 633 MS+ stock files Stomphacks checked), so it can't detect a cut-short file.
 
 ## Effect IDs & Collision Avoidance
 
@@ -50,8 +50,9 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - A filename may appear in only one category of the index.
 - `connectPedal()` must refuse to run with more than one Zoom MIDI device connected; there is no pedal picker.
 - Before the first write, call `backupFlstOnce()`, and ask before replacing a file already on the pedal.
-- `checkZd2()` (`check_zd2()` in the CLIs) must pass every `.ZD2` before it is installed, patched or ported. A file whose blocks don't end in the right place is refused. `"known"` (name, size and whole-file CRC32 all in `KNOWN_ZOOM_FILES`) installs unchanged without a prompt. Any other mismatch must be confirmed.
-- Never correct a checksum silently. Anything that rewrites a file with a bad one (renumbering, Pedalize, Cross-Load) must say so, and ask first unless it is a known file being pedalized or cross-loaded. The CLIs stop without a terminal unless given `--accept-bad-checksum`.
+- `checkZd2()` (`check_zd2()` in the CLIs) must pass every `.ZD2` before it is installed, patched or ported. It refuses a file if `0x04` isn't 120, the blocks don't end 16 bytes before the end, or the checksum is wrong, and the error says which. Do not soften these to warnings: Stomphacks reports two pedals that never booted again after uploads of a file with a wrong `0x04` hung (cause not proven).
+- The one exception is `"known"`: a wrong checksum on a file whose name, size and whole-file CRC32 are in `KNOWN_ZOOM_FILES`. It installs unchanged. A correct checksum is accepted under any name.
+- Never correct a checksum silently. Renumbering a known file asks first. Pedalizing or cross-loading one says that the new file gets a valid checksum.
 - Escape anything from a file or pedal with `escapeHtml()` before putting it in `innerHTML`.
 - When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
 - `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match. `KNOWN_ZOOM_FILES` lives in `zoom_midi.js` and both CLIs; a test checks they match.
