@@ -90,3 +90,25 @@ test("MS+ uninstall removes the generated icon", async () => {
   assert.deepEqual(res.removed, ["NEW.ZD2", "NEW.ZIC"]);
   assert.deepEqual(names(p), ["AG_PUSL.ZD2", "OTHER.ZD2"]);
 });
+
+test("two connected pedals are refused before any message is sent", async () => {
+  const a = makePedal(STOCK);
+  const b = makePedal(STOCK, 0x23);
+  let sent = 0;
+  for (const p of [a, b]) p.output.send = () => { sent++; };
+  a.connect(b);
+  await assert.rejects(install("NEW.ZD2", 0x07001234), /More than one Zoom MIDI device/);
+  await assert.rejects(Z.uninstallEffectFromPedal("OTHER.ZD2"), /More than one Zoom MIDI device/);
+  await assert.rejects(Z.connectPedal(), /More than one Zoom MIDI device/);
+  assert.equal(sent, 0);
+});
+
+test("an unplugged port still listed by the browser is ignored", async () => {
+  const gone = makePedal(STOCK, 0x23);
+  gone.input.state = gone.output.state = "disconnected";
+  const p = makePedal(STOCK);
+  gone.connect(p);
+  await install("NEW.ZD2", 0x07001234);
+  assert.equal(p.index().length, 3);
+  assert.deepEqual(gone.writes, []);
+});

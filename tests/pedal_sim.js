@@ -24,12 +24,15 @@ class PedalSim {
     };
   }
 
-  connect() {
+  // Pass other sims to connect them at the same time.
+  connect(...others) {
+    const sims = [this, ...others];
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
       value: {
         requestMIDIAccess: async () => ({
-          inputs: new Map([["i", this.input]]), outputs: new Map([["o", this.output]]),
+          inputs: new Map(sims.map((s, i) => [`i${i}`, s.input])),
+          outputs: new Map(sims.map((s, i) => [`o${i}`, s.output])),
         }),
       },
     });

@@ -45,6 +45,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - Write the index only with `writeFlstVerified()` (reads back, retries once).
 - `.ZD2` names sent to a pedal must pass `assertPedalFileName()`; the index filename field is 12 bytes.
 - A filename may appear in only one category of the index.
+- `connectPedal()` must refuse to run with more than one Zoom MIDI device connected; there is no pedal picker.
 
 ## Testing & Repo Hygiene
 

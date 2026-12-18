@@ -667,10 +667,17 @@
       throw new Error("WebMIDI is not supported in this browser. Use Chrome, Edge, or Opera.");
     }
     const access = await navigator.requestMIDIAccess({ sysex: true });
-    const inputs = Array.from(access.inputs.values());
-    const outputs = Array.from(access.outputs.values());
-    const zIn = inputs.find(p => /^ZOOM\s/i.test(p.name));
-    const zOut = outputs.find(p => /^ZOOM\s/i.test(p.name));
+    // Browsers can keep listing an unplugged port as "disconnected".
+    const zoomPorts = (ports) => Array.from(ports.values())
+      .filter(p => /^ZOOM\s/i.test(p.name) && p.state !== "disconnected");
+    const zIns = zoomPorts(access.inputs);
+    const zOuts = zoomPorts(access.outputs);
+    if (zIns.length > 1 || zOuts.length > 1) {
+      const names = (zIns.length > 1 ? zIns : zOuts).map(p => p.name).join(", ");
+      throw new Error(`More than one Zoom MIDI device is connected (${names}). Unplug all but the pedal you want to use and try again.`);
+    }
+    const [zIn] = zIns;
+    const [zOut] = zOuts;
     if (!zIn || !zOut) {
       throw new Error("No Zoom MIDI device found. Connect your FOUR, n-series, or MS+ pedal via USB data cable and power it on.");
     }
