@@ -9,20 +9,18 @@ Normally, adding a volume pedal or expression control on a G1X FOUR takes one of
 
 ## Tools Included
 
-1. **Expression-Pedal Browser Patcher (`index.html`)** — Drag in a `.ZD2` file, pick the parameter to bind to the expression pedal, edit the display name/ID if desired, and download the patched `.ZD2`. Runs 100% locally in JavaScript.
-2. **Expression-Pedal Python CLI (`pedalize_zd2.py`)** — Standalone, stdlib-only (zero dependencies). Run with just a `.ZD2` file for interactive prompts (shows parameters and ranges), or pass flags for non-interactive use:
+1. **Pedalize Effect (`index.html`) & CLI (`pedalize_zd2.py`)** — Turn any `.ZD2` effect into a `PEDAL`-category effect so your expression pedal sweeps one of its parameters (with optional toe-down ceiling). Download the patched file or install it directly to your pedal over USB.
    ```sh
    python3 pedalize_zd2.py RACKCOMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 --list
-   python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
    ```
-3. **Cross-Loader Browser Tool (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR) by OR-ing the target pedal's header flags (`0x0C..0x1F`), remapping unsupported categories (such as A1X `AG MODEL` `0x14` → `FILTER`), avoiding Effect ID collisions, and recomputing the CRC32. Displays a **Built for:** compatibility readout from `0x0C..0x1F`, notes when a file is already compatible with the selected target, and warns on incompatible DSP generations (MS+, B2 FOUR, G6/G11/B6) or `PEDAL`-group effects targeted at non-pedal FOUR models. Shares `localStorage` ID history with `index.html`.
+2. **Cross-Load Effect (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one compatible Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR), remapping unsupported categories and avoiding Effect ID collisions. Download the adapted file or install it directly over USB.
    ```sh
    python3 port_zd2.py AG_PUSL.ZD2
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUSL.ZD2
    ```
-4. **Browser WebMIDI Effect Loader / Downloader (`loader.html`) & Shared Transport (`zoom_midi.js`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) directly from Chrome, Edge, or Opera over USB WebMIDI to inspect installed effects with sortable file sizes (hiding uninstalled `FLST_SEQ.ZT2` catalog placeholders by default behind a toggle), back up `FLST_SEQ.ZT2`, download `.ZD2` files, hand off an effect to **Pedalize Effect**, queue multiple `.ZD2` files for confirmed batch install (skipping `.ZD2.json`/`.ZD2.BMP` sidecars), or uninstall effects. `index.html` and `port.html` also include direct **Install to Pedal** buttons powered by `zoom_midi.js`, verifying the connected pedal model via MIDI Universal Device Inquiry (`F0 7E 7F 06 01 F7`), checking flash headroom, auto-renumbering live ID collisions, and verifying readback CRC. All web pages automatically follow your OS dark/light theme.
+3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR (or compatible FOUR / n-series pedal) over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` files, or install and uninstall effects right from your browser.
 
 ## Installing the Patched `.ZD2`
 
