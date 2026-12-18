@@ -345,7 +345,7 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218f"></script>
+<script src="zoom_midi.js?v=20261218g"></script>
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
@@ -562,37 +562,35 @@ function renderQueue() {
 
     let badge = "Ready";
     let color = "var(--muted)";
-    if (!item.crcOk) {
-      badge = "✗ Bad CRC";
-      color = "var(--err)";
-      hasBlocker = true;
-    } else {
-      const flstCol = refEffects.find(e => e.id === item.id && e.effect.toUpperCase() !== upper);
-      const sameFile = refEffects.find(e => e.effect.toUpperCase() === upper);
-      const batchCol = seenIds.has(item.id) && seenIds.get(item.id) !== upper;
-      if (flstCol || batchCol) {
-        const who = flstCol ? flstCol.effect : seenIds.get(item.id);
-        if (autoRenumber) {
-          badge = `Auto-renumber (vs ${who})`;
-          color = "var(--warn)";
-        } else {
-          badge = `⚠ ID clash (${who})`;
-          color = "var(--err)";
-          hasBlocker = true;
-        }
-      } else if (sameFile) {
-        badge = "Replace";
+    const flstCol = refEffects.find(e => e.id === item.id && e.effect.toUpperCase() !== upper);
+    const sameFile = refEffects.find(e => e.effect.toUpperCase() === upper);
+    const batchCol = seenIds.has(item.id) && seenIds.get(item.id) !== upper;
+    if (flstCol || batchCol) {
+      const who = flstCol ? flstCol.effect : seenIds.get(item.id);
+      if (autoRenumber) {
+        badge = `Auto-renumber (vs ${who})`;
         color = "var(--warn)";
-      } else if (refFlst) {
-        badge = "✓ Free";
-        color = "var(--ok)";
+      } else {
+        badge = `⚠ ID clash (${who})`;
+        color = "var(--err)";
+        hasBlocker = true;
       }
+    } else if (sameFile) {
+      badge = "Replace";
+      color = "var(--warn)";
+    } else if (refFlst) {
+      badge = "✓ Free";
+      color = "var(--ok)";
     }
     seenIds.set(item.id, upper);
 
+    let checksumTag = "";
+    if (item.checksum === "known") checksumTag = `<br><span style="color:var(--muted);">Known Zoom file</span>`;
+    else if (item.checksum === "mismatch") checksumTag = `<br><span style="color:var(--warn);">Checksum doesn't match (asks before installing)</span>`;
+
     let compatTag = "";
     const key = connectedIdentity && connectedIdentity.key;
-    if (item.crcOk && TARGETS[key]) {
+    if (TARGETS[key]) {
       const compat = describeZd2Compatibility(item.bytes);
       if (!isAlreadyCompatible(item.bytes, item.group, item.id, key, compat)) {
         compatTag = `<br><span style="color:var(--warn);">Not marked for ${escapeHtml(connectedIdentity.label)} (built for ${escapeHtml(compat.summary)})</span>`;
@@ -606,7 +604,7 @@ function renderQueue() {
       `<td>${gName}</td>` +
       `<td>${hexId(item.id)}</td>` +
       `<td>${formatBytes(itemBytes)}</td>` +
-      `<td style="color:${color};">${escapeHtml(badge)}${compatTag}</td>` +
+      `<td style="color:${color};">${escapeHtml(badge)}${checksumTag}${compatTag}</td>` +
       `<td style="text-align:right;"><button class="secondary sm" data-rm="${idx}" title="Remove">×</button></td>`;
     tr.querySelector(`[data-rm="${idx}"]`).addEventListener("click", () => {
       queue.splice(idx, 1);

@@ -377,12 +377,12 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218f"></script>
+<script src="zoom_midi.js?v=20261218g"></script>
 <script>
 const {
   crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
   USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
-  checkDisplayName, clickOnKey,
+  checkDisplayName, clickOnKey, checkZd2, confirmSourceChecksum,
 } = ZoomMidi;
 
 const G1X_HEADER_FLAGS = new Uint8Array([
@@ -673,13 +673,14 @@ function handleBytes(raw, fileName) {
       if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
         throw new Error("Not a valid .ZD2 (ZDLF) file.");
       }
+      const checksum = checkZd2(raw, fileName);
       const origId = readU32(raw, 0x60);
       const origName = readCString(raw, 0x64, 11);
       const origGroup = readCString(raw, 0x6F, 11);
       const paramNames = parsePrmeNames(raw);
       const { elfStart, tableOff, elfNames } = findElfParamTable(raw, paramNames);
 
-      loaded = { raw, fileName, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff };
+      loaded = { raw, fileName, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff, checksum };
       userEditedId = false;
       userEditedFile = false;
 
@@ -688,7 +689,9 @@ function handleBytes(raw, fileName) {
         `<span>Size: <b>${raw.length} B</b></span>` +
         `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
         `<span>Group: <b>${escapeHtml(origGroup)}</b></span>` +
-        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>`;
+        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
+        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "") +
+        (checksum === "mismatch" ? `<span style="color:var(--warn);">Checksum: <b>doesn't match</b>, so the file may be damaged</span>` : "");
 
       const listEl = document.getElementById("paramList");
       listEl.innerHTML = "";
@@ -816,7 +819,7 @@ function buildPatchedZd2() {
 
 document.getElementById("patchBtn").addEventListener("click", () => {
   const stEl = document.getElementById("patchStatus");
-  if (!loaded) return;
+  if (!loaded || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
   try {
     const { out, outFile, newId, targetIdx, nativeMax, desiredMax, newCrc } = buildPatchedZd2();
 
@@ -854,7 +857,7 @@ installPedalBtn.addEventListener("click", async () => {
   const stEl = document.getElementById("patchStatus");
   const progEl = document.getElementById("installProgress");
   const barEl = document.getElementById("installProgressBar");
-  if (!loaded || installing) return;
+  if (!loaded || installing || !confirmSourceChecksum(loaded.fileName, loaded.checksum)) return;
   installing = true;
   installPedalBtn.disabled = true;
   document.getElementById("patchBtn").disabled = true;

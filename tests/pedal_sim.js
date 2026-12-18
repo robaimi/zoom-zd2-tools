@@ -127,10 +127,12 @@ class PedalSim {
   }
 }
 
-// Minimal .ZD2-shaped file: valid header and CRC, no DSP code.
+// Minimal .ZD2-shaped file: valid header, one data block, trailer and CRC. No DSP code.
 function fakeZd2(id, displayName = "TestFX") {
   const b = new Uint8Array(1200).fill(0xA5);
   b.fill(0, 0, 0x80);
+  Z.writeAscii(b, 0x80, 4, "DATA");
+  Z.writeU32(b, 0x84, b.length - 16 - 0x88);
   Z.writeAscii(b, 0, 4, "ZDLF");
   Z.writeAscii(b, 0x59, 4, "1.00");
   b[0x0C] = 0x87; b[0x10] = 0x01; b[0x18] = 0x80; // marked for G1X FOUR and MS+

@@ -17,7 +17,7 @@ import pedalize_zd2  # noqa: E402
 
 def fake_zd2(prmj: bytes | None = None) -> bytes:
     params = ("THRSH", "VOL")
-    head = bytearray(0x7C)
+    head = bytearray(0x80)
     head[0:4] = b"ZDLF"
     head[0x5F] = 0x02
     struct.pack_into("<I", head, 0x60, 0x02000010)

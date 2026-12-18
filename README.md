@@ -61,6 +61,10 @@ If categories on the pedal show only *"Missing effect / Not found"* and *"Bypass
 Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2) or Zoom Effect Manager. Connect one Zoom device at a time. Changes apply when the pedal leaves USB PC mode; power-cycle if a new effect doesn't appear.
 
 - **Installing over USB:** the web apps check Effect IDs against the pedal's live index and renumber on a clash. They ask before replacing a file already on the pedal.
+- **Checksums:** every `.ZD2` is checked before it is installed, pedalized or cross-loaded.
+  - Nine stock Zoom files shipped with a checksum that doesn't match. They are recognized by name, size and contents, labelled **Known Zoom file** and installed unchanged.
+  - Any other file that doesn't match may be damaged, so the web apps and CLIs ask first. In a script, the CLIs stop unless you add `--accept-bad-checksum`.
+  - A file that is cut short is refused.
 - **Saving a file to install later:** Pedalize picks an ID in `0x0b001000`-`0x0b007fff`. Cross-Load keeps the original ID when the target accepts it, otherwise it picks one in `0x<grp>001000`-`0x<grp>007fff`. To check for clashes, give it the destination's `FLST_SEQ.ZT2` (the **Effect ID** section in the web apps, `--flst` in the CLIs).
 
 ## Hardware Verification Status

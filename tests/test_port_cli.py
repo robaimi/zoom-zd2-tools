@@ -16,6 +16,7 @@ def fake_zd2() -> bytes:
     b[0x0C], b[0x12], b[0x5F] = 0x02, 0x01, 0x02
     struct.pack_into("<I", b, 0x60, 0x02000010)
     b[0x64:0x6A] = b"TestFX"
+    b[0x80:0x88] = b"DATA" + struct.pack("<I", len(b) - 16 - 0x88)
     struct.pack_into("<I", b, 8, zlib.crc32(b[12:-16]) ^ 0xFFFFFFFF)
     return bytes(b)
 
