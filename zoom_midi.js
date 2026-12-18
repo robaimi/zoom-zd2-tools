@@ -89,6 +89,10 @@
     return "0x" + (id >>> 0).toString(16).padStart(8, "0");
   }
 
+  function hexByte(n) {
+    return "0x" + n.toString(16).padStart(2, "0");
+  }
+
   // 7-bit SysEx packing/unpacking (exact match to zoomzt2.py)
   function pack7(data) {
     const out = [];
@@ -175,6 +179,58 @@
       groups.push({ group: grpId, effects });
     }
     return { headerName, groups, origLength: Math.max(8502, bytes.length) };
+  }
+
+  // Strict check for an index that will be written to a pedal as-is. parseFlstZt2() tolerates
+  // damage (it stops at the first bad record), so it cannot decide this. Returns the parsed index.
+  function validateFlst(bytes) {
+    const bad = (why) => { throw new Error(`Not a usable FLST_SEQ.ZT2: ${why}.`); };
+    const tagAt = (off) => {
+      const t = readCString(bytes, off, 4);
+      return t === ">>>" || t === "<<<" ? t : "";
+    };
+    if (bytes.length < FLST_MIN_BYTES) bad(`${bytes.length} B, expected at least ${FLST_MIN_BYTES} B`);
+    if (bytes.length % 26) bad(`${bytes.length} B is not a whole number of 26-byte records`);
+    if (tagAt(0) !== ">>>" || tagAt(52) !== "<<<") bad("the header is wrong");
+
+    const catName = (g) => GROUP_NAMES[g] || hexByte(g);
+    const names = new Set();
+    const installedIds = new Map();
+    let group = null; // open category
+    let categories = 0;
+    let off = 78;
+    for (; off < bytes.length; off += 26) {
+      const tag = tagAt(off);
+      if (group === null) {
+        if (tag !== ">>>") break;
+        group = bytes[off + 4];
+        categories++;
+      } else if (tag === "<<<") {
+        if (bytes[off + 4] !== group) bad(`category ${catName(group)} is closed as ${catName(bytes[off + 4])}`);
+        group = null;
+      } else if (tag === ">>>") {
+        bad(`category ${catName(group)} is not closed`);
+      } else {
+        const name = readCString(bytes, off, 12);
+        const id = readU32(bytes, off + 19);
+        try { assertPedalFileName(name); } catch { bad(`category ${catName(group)} has an unreadable entry`); }
+        if (id >>> 24 !== group) bad(`${name} has ID ${hexId(id)} but is listed in ${catName(group)}`);
+        const upper = name.toUpperCase();
+        if (names.has(upper)) bad(`${name} is listed twice`);
+        names.add(upper);
+        if (bytes[off + 18]) {
+          if (installedIds.has(id)) bad(`${name} and ${installedIds.get(id)} share ID ${hexId(id)}`);
+          installedIds.set(id, name);
+        }
+      }
+    }
+    if (group !== null) bad(`category ${catName(group)} is not closed`);
+    if (!categories) bad("it has no categories");
+    for (; off < bytes.length; off += 26) {
+      if (tagAt(off)) bad("a category has no start");
+    }
+    if (!installedIds.size) bad("it lists no installed effects");
+    return parseFlstZt2(bytes);
   }
 
   function buildFlstZt2(parsed) {
@@ -590,12 +646,21 @@
     knownFlst.add(crc32(raw));
     try { sessionStorage.setItem(KNOWN_FLST_KEY, JSON.stringify([...knownFlst])); } catch {}
   }
-  function backupFlstOnce(raw, identity, backupFn) {
-    if (isKnownFlst(raw)) return null;
+  function flstBackupName(identity, suffix = "") {
     const d = new Date();
     const p2 = (n) => String(n).padStart(2, "0");
     const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-    const name = `FLST_SEQ_${(identity && identity.key) || "pedal"}_${stamp}.ZT2`;
+    return `FLST_SEQ_${(identity && identity.key) || "pedal"}_${stamp}${suffix}.ZT2`;
+  }
+  // Model key in a name made by flstBackupName(), or null if the name does not say.
+  function flstBackupModelKey(fileName) {
+    const m = /^FLST_SEQ_([a-z0-9]+)_\d{8}-\d{6}/i.exec(fileName);
+    const key = m && m[1].toLowerCase();
+    return key && Object.hasOwn(TARGET_LABELS, key) ? key : null;
+  }
+  function backupFlstOnce(raw, identity, backupFn, suffix) {
+    if (isKnownFlst(raw)) return null;
+    const name = flstBackupName(identity, suffix);
     (backupFn || downloadBlob)(raw, name);
     rememberFlst(raw);
     return name;
@@ -789,22 +854,28 @@
       await this.sendFilename(prefix, name);
       const chunks = [];
       let total = 0;
-      while (true) {
-        await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-        await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x22, 0x14, 0x2F, 0x60, 0x00, 0x0C, 0x00, 0x04, 0x00, 0x00, 0x00]);
-        const p = await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
-        const len = p[9] * 128 + p[8];
-        if (p[4] !== 4 || len === 0) break;
-        const packedLen = len + Math.floor(len / 7) + 1;
-        const block = unpack7(p.subarray(10, 10 + packedLen), len);
-        const recvCrc = decodeCrc5(p, p.length - 5);
-        const calcCrc = crc32(block);
-        if (((recvCrc ^ 0xFFFFFFFF) >>> 0) !== calcCrc) {
-          throw new Error(`Checksum mismatch while downloading ${name}.`);
+      try {
+        while (true) {
+          await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
+          await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x22, 0x14, 0x2F, 0x60, 0x00, 0x0C, 0x00, 0x04, 0x00, 0x00, 0x00]);
+          const p = await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
+          const len = p[9] * 128 + p[8];
+          if (p[4] !== 4 || len === 0) break;
+          const packedLen = len + Math.floor(len / 7) + 1;
+          const block = unpack7(p.subarray(10, 10 + packedLen), len);
+          const recvCrc = decodeCrc5(p, p.length - 5);
+          const calcCrc = crc32(block);
+          if (((recvCrc ^ 0xFFFFFFFF) >>> 0) !== calcCrc) {
+            throw new Error(`Checksum mismatch while downloading ${name}.`);
+          }
+          chunks.push(block);
+          total += block.length;
+          if (onProgress) onProgress(total);
         }
-        chunks.push(block);
-        total += block.length;
-        if (onProgress) onProgress(total);
+      } catch (e) {
+        // Leave the pedal ready for the next command in this session.
+        try { await this.fileClose(); } catch {}
+        throw e;
       }
       await this.fileClose();
       const out = new Uint8Array(total);
@@ -894,6 +965,108 @@
     throw new Error(
       "FLST_SEQ.ZT2 could not be verified after writing, so the pedal's effect index may be damaged. Restore your FLST_SEQ.ZT2 backup before using the pedal."
     );
+  }
+
+  function listNames(names, max = 12) {
+    const shown = names.slice(0, max).join("\n");
+    return names.length > max ? `${shown}\n...and ${names.length - max} more` : shown;
+  }
+
+  /**
+   * Write a saved FLST_SEQ.ZT2 back to the connected pedal, byte for byte.
+   * Works when the pedal's own index is missing or damaged, so it never depends on reading it.
+   * Refuses if the backup marks effects as installed that are not on the pedal.
+   */
+  async function restoreFlstToPedal(fileName, bytes, opts = {}) {
+    const onStatus = opts.onStatus || (() => {});
+    const confirmFn = opts.confirmFn || ((m) => global.confirm(m));
+    const backup = validateFlst(bytes);
+    const fileKey = flstBackupModelKey(fileName);
+
+    onStatus("Connecting to pedal...");
+    const client = await connectPedal();
+    return await client.withSession(async (identity) => {
+      const knownKey = identity && identity.key;
+      const pedalLabel = identity ? identity.label : "an unidentified Zoom pedal";
+      if (fileKey && knownKey && fileKey !== knownKey) {
+        throw new Error(
+          `${fileName} was saved from ${TARGET_LABELS[fileKey]}, but the connected pedal is ${pedalLabel}. Nothing was written.`
+        );
+      }
+
+      onStatus("Reading the pedal's current FLST_SEQ.ZT2...");
+      let live = null;
+      let current = null; // stays null unless the live index is intact
+      let problem = "";
+      try {
+        live = await readLiveFlst(client);
+        current = validateFlst(live.raw);
+      } catch (e) {
+        problem = e.message;
+      }
+
+      onStatus("Checking the backup against the files on the pedal...");
+      const sizes = live ? live.sizes : await client.fileList();
+      const entries = flstEntries(backup);
+      const installed = entries.filter(e => e.installed);
+      const missing = installed.filter(e => !sizes.has(e.effect.toUpperCase())).map(e => e.effect);
+      if (missing.length) {
+        throw new Error(
+          `This backup lists ${missing.length} installed effect${missing.length === 1 ? "" : "s"} that ${missing.length === 1 ? "is" : "are"} not on the pedal: ${missing.join(", ")}. Nothing was written.`
+        );
+      }
+
+      const before = new Map((current ? flstEntries(current) : [])
+        .filter(e => e.installed).map(e => [e.effect.toUpperCase(), e]));
+      const after = new Map(installed.map(e => [e.effect.toUpperCase(), e]));
+      const added = [...after].filter(([n]) => !before.has(n)).map(([, e]) => e.effect);
+      const removed = [...before].filter(([n]) => !after.has(n)).map(([, e]) => e.effect);
+      const changed = [...after].filter(([n, e]) => before.has(n) && before.get(n).id !== e.id)
+        .map(([n, e]) => `${e.effect}: ${hexId(before.get(n).id)} to ${hexId(e.id)}`);
+      const unlisted = [...sizes.keys()].filter(n => n.endsWith(".ZD2") && !after.has(n));
+
+      const msg = [`Replace the effect index on ${pedalLabel} with ${fileName} (${installed.length} installed effects)?`];
+      if (!knownKey) {
+        msg.push(`WARNING: the connected pedal's model could not be confirmed.${fileKey ? ` This backup is from ${TARGET_LABELS[fileKey]}.` : ""} Continue only if the backup was saved from this pedal.`);
+      } else if (!fileKey) {
+        msg.push(`WARNING: the filename does not say which model this backup came from. Continue only if it was saved from this ${pedalLabel}.`);
+      }
+      if (!current) {
+        msg.push(`The pedal's current index is missing or damaged, so changes cannot be listed.\n(${problem})`);
+      } else {
+        if (added.length) msg.push(`Added to the index (${added.length}):\n${listNames(added)}`);
+        if (removed.length) msg.push(`Removed from the index (${removed.length}):\n${listNames(removed)}`);
+        if (changed.length) msg.push(`Effect ID changed (${changed.length}):\n${listNames(changed)}`);
+        if (!added.length && !removed.length && !changed.length) msg.push("The installed effects are the same as in the current index.");
+      }
+      if (unlisted.length) {
+        msg.push(`WARNING: on the pedal but not installed according to this backup (${unlisted.length}):\n${listNames(unlisted)}\nThe files stay on the pedal. Install them again to list them.`);
+      }
+      if (!confirmFn(msg.join("\n\n"))) throw new Error("Restore cancelled. Nothing was written.");
+
+      // An index that arrived whole but fails validation is still saved, marked as damaged.
+      const backupName = live
+        ? backupFlstOnce(live.raw, identity, opts.backupFn, current ? "" : "_DAMAGED")
+        : null;
+      onStatus("Writing FLST_SEQ.ZT2...");
+      await writeFlstVerified(client, bytes);
+      cacheFlst(bytes);
+      sizes.set(FLST_NAME, bytes.length);
+      return {
+        identity,
+        portName: client.input.name,
+        added,
+        removed,
+        changed,
+        unlisted,
+        currentReadable: Boolean(current),
+        backupName,
+        flstRaw: bytes,
+        flstParsed: backup,
+        fileSizes: sizes,
+        diskUsage: await client.diskUsage(),
+      };
+    });
   }
 
   /**
@@ -1162,6 +1335,7 @@
     encodeCrc5,
     decodeCrc5,
     parseFlstZt2,
+    validateFlst,
     buildFlstZt2,
     flstEntries,
     flstAddEffect,
@@ -1192,9 +1366,12 @@
     checkDisplayName,
     clickOnKey,
     rememberFlst,
+    flstBackupName,
+    flstBackupModelKey,
     assertPedalFileName,
     readLiveFlst,
     writeFlstVerified,
+    restoreFlstToPedal,
     uninstallEffectFromPedal,
     installEffectsToPedal,
   };

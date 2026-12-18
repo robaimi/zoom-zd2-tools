@@ -24,12 +24,21 @@ The CLIs need Python 3.9 or later and nothing else.
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUS_G.ZD2
    ```
    The CLI never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
-3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects right from your browser.
+3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up and restore `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects right from your browser.
 
 ## Back Up First
 
-- **Effect index:** in `loader.html`, click **Backup FLST_SEQ.ZT2**. Any web install or uninstall also saves the pedal's index to your downloads before the first change in that browser tab.
+- **Effect index:** in `loader.html`, click **Backup FLST_SEQ.ZT2**. Any web install or uninstall also saves the pedal's index to your downloads before the first change in that browser tab. The filename includes the pedal model.
 - **Effect files:** the index backup does not contain the effects. Download any `.ZD2` you want to keep before replacing or uninstalling it.
+
+### Restore the Index
+
+In `loader.html`, click **Restore Backup…** and choose a saved `.ZT2` file. This works even if the index on the pedal is missing or damaged.
+
+- The file is checked before connecting. A damaged file is rejected.
+- Nothing is written until you confirm. The prompt lists effects added to and removed from the index, and `.ZD2` files on the pedal that the backup does not list as installed. If the current index cannot be read, it says so.
+- A backup that lists effects missing from the pedal is refused, and the missing effects are named. Restore writes the index only. It does not put effect files back.
+- A backup whose filename names a different model is refused. Backups saved as plain `FLST_SEQ.ZT2` do not name a model, so the prompt warns you. Restore them only to the pedal they came from.
 
 If categories on the pedal show only *"Missing effect / Not found"* and *"Bypass"*, two effects share an ID. Uninstall the `.ZD2` you just added and power-cycle the pedal.
 

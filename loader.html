@@ -252,6 +252,8 @@
   <div class="card">
     <div class="row">
       <button id="backupFlstBtn" class="secondary">Backup FLST_SEQ.ZT2</button>
+      <button id="restoreFlstBtn" class="secondary" title="Write a saved FLST_SEQ.ZT2 back to the pedal">Restore Backup…</button>
+      <input id="restoreFlstInput" type="file" accept=".zt2,.ZT2" class="hidden">
       <button id="readPedalBtn" class="primary">Read Pedal Effects</button>
       <div class="spacer"></div>
       <span id="pedalPill" class="pill hidden"></span>
@@ -343,14 +345,14 @@
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218"></script>
+<script src="zoom_midi.js?v=20261218b"></script>
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
-  flstEntries, assertPedalFileName, readLiveFlst, rememberFlst, escapeHtml, clickOnKey,
+  flstEntries, assertPedalFileName, readLiveFlst, rememberFlst, flstBackupName, escapeHtml, clickOnKey,
   TARGETS, describeZd2Compatibility, isAlreadyCompatible,
   parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
-  cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal,
+  cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal, restoreFlstToPedal,
 } = ZoomMidi;
 
 let connectedIdentity = null;
@@ -403,6 +405,7 @@ function setBusy(v) {
   busy = v;
   document.getElementById("readPedalBtn").disabled = v;
   document.getElementById("backupFlstBtn").disabled = v;
+  document.getElementById("restoreFlstBtn").disabled = v;
   renderQueue();
 }
 
@@ -714,9 +717,33 @@ async function backupFlstFromPedal() {
   if (busy) return;
   // Always read again: the copy in memory may be from another pedal or an earlier state.
   if (!(await readPedalEffects())) return;
-  downloadBlob(flstRaw, "FLST_SEQ.ZT2");
+  const name = flstBackupName(listIdentity);
+  downloadBlob(flstRaw, name);
   rememberFlst(flstRaw);
-  setConnMsg(`Saved the pedal's current FLST_SEQ.ZT2 (${flstRaw.length} B).`, "ok");
+  setConnMsg(`Saved the pedal's current FLST_SEQ.ZT2 as ${name} (${flstRaw.length} B).`, "ok");
+}
+
+async function restoreFlstFromFile(file) {
+  if (busy || !file) return;
+  setBusy(true);
+  try {
+    const res = await restoreFlstToPedal(file.name, new Uint8Array(await file.arrayBuffer()), {
+      onStatus: (msg) => setConnMsg(msg),
+    });
+    connectedIdentity = listIdentity = res.identity;
+    updatePedalPill(res.identity, res.portName);
+    updateDiskPill(res.diskUsage);
+    flstRaw = res.flstRaw;
+    flstParsed = res.flstParsed;
+    cachedFlstParsed = flstParsed;
+    fileSizes = res.fileSizes;
+    renderEffectsTable();
+    setConnMsg(`Restored FLST_SEQ.ZT2 from ${file.name} and verified it.${res.backupName ? `\nPrevious index saved as ${res.backupName}` : ""}`, "ok");
+  } catch (e) {
+    setConnMsg(`Restore error: ${e.message}`, "err");
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function downloadEffectFromPedal(fileName) {
@@ -876,6 +903,12 @@ document.getElementById("installBtn").addEventListener("click", async () => {
 
 document.getElementById("readPedalBtn").addEventListener("click", readPedalEffects);
 document.getElementById("backupFlstBtn").addEventListener("click", backupFlstFromPedal);
+const restoreFlstInput = document.getElementById("restoreFlstInput");
+document.getElementById("restoreFlstBtn").addEventListener("click", () => restoreFlstInput.click());
+restoreFlstInput.addEventListener("change", () => {
+  restoreFlstFromFile(restoreFlstInput.files[0]);
+  restoreFlstInput.value = "";
+});
 document.getElementById("sizeSortTh").addEventListener("click", () => {
   sizeSort = sizeSort === 0 ? -1 : (sizeSort === -1 ? 1 : 0);
   renderEffectsTable();

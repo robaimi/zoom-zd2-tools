@@ -7,7 +7,7 @@ Technical context and invariants for AI coding assistants working on `zoom-zd2-t
 - `index.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI), with direct WebMIDI **Install to Pedal** via `zoom_midi.js` and a collapsible `Effect ID (for saving offline)` disclosure supporting explicit drag-and-drop `FLST_SEQ.ZT2` checks.
 - `port.html` / `port_zd2.py` — Cross-loader for porting `.ZD2` effects between compatible Zoom pedals including MS-50G+ / MS-60B+ / MS-70CDR+ (browser + stdlib-only Python CLI), with `Built for:` compatibility readout from `0x0C..0x1F`, MS+ `.ZIC` icon generation (`2,600 B` `ZBMP`), incompatible DSP / A1X `MDL_*` acoustic resonance warnings, collapsible offline `Effect ID` / `FLST_SEQ.ZT2` check (recognizing same-filename replacements), and direct WebMIDI **Install to Pedal**.
 - `zoom_midi.js` — Shared zero-dependency browser WebMIDI transport, MIDI Universal Device Inquiry model table (`F0 7E 7F 06 01 F7` -> `52 6E 00 <model> 00 <fw>`, including MS+ `0x23`/`0x26`/`0x27`), procedural `generateZic()` (`72×97` + `102×128` monochrome `ZBMP`), `FLST_SEQ.ZT2` parser/builder, `fileList()` size reader, and pre-flight verified `installEffectsToPedal()` batch installer with `.ZIC`/`.ZIR` support.
-- `loader.html` — Browser WebMIDI **Effect Loader / Downloader** (Chrome/Edge/Opera) for FOUR, n-series, and MS+ pedals: inspect installed effects + sortable sizes, manual `FLST_SEQ.ZT2` backup, download (bundling `.ZIC`/`.ZIR` on MS+), **Pedalize →** handoff (hidden on MS+), uninstall (removing `.ZIC`/`.ZIR` on MS+), and confirmed multi-file `.ZD2` + `.ZIC`/`.ZIR` install queue.
+- `loader.html` — Browser WebMIDI **Effect Loader / Downloader** (Chrome/Edge/Opera) for FOUR, n-series, and MS+ pedals: inspect installed effects + sortable sizes, manual `FLST_SEQ.ZT2` backup and restore, download (bundling `.ZIC`/`.ZIR` on MS+), **Pedalize →** handoff (hidden on MS+), uninstall (removing `.ZIC`/`.ZIR` on MS+), and confirmed multi-file `.ZD2` + `.ZIC`/`.ZIR` install queue.
 - **Theming:** All web pages respect OS dark/light mode via `@media (prefers-color-scheme: light)` CSS variables.
 - Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
 - **Parity invariant:** Each browser page (`index.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `zoom_midi.js`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
@@ -41,7 +41,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 
 ## Pedal Write Rules
 
-- Never write a `FLST_SEQ.ZT2` built from cached data. Read it with `readLiveFlst()` (rejects incomplete reads) in the same session as the write.
+- Never write a `FLST_SEQ.ZT2` built from cached data. Read it with `readLiveFlst()` (rejects incomplete reads) in the same session as the write. The one exception is `restoreFlstToPedal()`, which writes a user-chosen backup unchanged: it must pass `validateFlst()`, every effect it marks installed must be in `fileList()`, and the user must confirm. It must keep working when `readLiveFlst()` fails.
 - Write the index only with `writeFlstVerified()` (reads back, retries once).
 - `.ZD2` names sent to a pedal must pass `assertPedalFileName()`; the index filename field is 12 bytes.
 - A filename may appear in only one category of the index.
