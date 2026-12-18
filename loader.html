@@ -384,6 +384,35 @@ function setConnMsg(msg, cls = "") {
   connStatus.textContent = msg;
   connStatus.className = "status " + cls;
   connStatus.classList.remove("hidden");
+  clearRowMsg();
+}
+
+// Status for one effect, shown under its row so it is visible in a long list.
+let rowMsg = null; // { fileName, msg, cls }
+function clearRowMsg() {
+  rowMsg = null;
+  const el = document.getElementById("rowMsg");
+  if (el) el.remove();
+}
+function showRowMsg() {
+  const old = document.getElementById("rowMsg");
+  if (old) old.remove();
+  const row = rowMsg && Array.from(document.querySelectorAll("#fxBody tr")).find(tr => tr.dataset.file === rowMsg.fileName);
+  if (!row) return false;
+  const tr = document.createElement("tr");
+  tr.id = "rowMsg";
+  const td = document.createElement("td");
+  td.colSpan = 6;
+  td.className = "status " + rowMsg.cls;
+  td.textContent = rowMsg.msg;
+  tr.appendChild(td);
+  row.after(tr);
+  return true;
+}
+function setRowMsg(fileName, msg, cls = "") {
+  rowMsg = { fileName, msg, cls };
+  if (showRowMsg()) connStatus.classList.add("hidden");
+  else setConnMsg(msg, cls); // filtered out or uninstalled
 }
 
 function updatePedalPill(identity, portName) {
@@ -458,15 +487,17 @@ function renderEffectsTable() {
 
   for (const r of rows) {
     const tr = document.createElement("tr");
+    tr.dataset.file = r.effect;
     const gName = GROUP_NAMES[r.group] || ("0x" + r.group.toString(16));
     const onPedal = isOnPedal(r);
     const sz = fileSizes.get(r.effect.toUpperCase());
-    const szCell = !onPedal ? `<span style="color:var(--muted);">Not installed</span>` : formatBytes(sz);
+    const hasFile = fileSizes.has(r.effect.toUpperCase());
+    const szCell = hasFile ? formatBytes(sz) : `<span style="color:var(--muted);">${onPedal ? "No file" : "Not installed"}</span>`;
     if (!onPedal) tr.style.opacity = "0.6";
     const msPlus = isMsPlus();
     const pedalizeBtn = msPlus
       ? ""
-      : `<button class="secondary sm" data-act="pedalize" ${onPedal ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>`;
+      : `<button class="secondary sm" data-act="pedalize" ${hasFile ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>`;
     const dlTitle = msPlus
       ? "Download this .ZD2 (plus matching .ZIC/.ZIR if present) from your pedal"
       : "Download this .ZD2 effect file from your pedal to your computer";
@@ -480,11 +511,11 @@ function renderEffectsTable() {
       `<td>${escapeHtml(r.version)}</td>` +
       `<td>${szCell}</td>` +
       `<td><div class="fx-actions">` +
-      `<button class="secondary sm" data-act="dl" ${onPedal ? "" : "disabled"} title="${dlTitle}">Download</button>` +
+      `<button class="secondary sm" data-act="dl" ${hasFile ? "" : "disabled"} title="${dlTitle}">Download</button>` +
       pedalizeBtn +
       `<button class="danger sm" data-act="del" title="${delTitle}">Uninstall</button>` +
       `</div></td>`;
-    if (onPedal) {
+    if (hasFile) {
       tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
       const pBtn = tr.querySelector('[data-act="pedalize"]');
       if (pBtn) pBtn.addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
@@ -492,6 +523,7 @@ function renderEffectsTable() {
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
   }
+  showRowMsg();
 }
 
 function renderQueue() {
@@ -727,6 +759,7 @@ async function restoreFlstFromFile(file) {
   if (busy || !file) return;
   setBusy(true);
   try {
+    document.getElementById("uploadStatus").classList.add("hidden");
     const res = await restoreFlstToPedal(file.name, new Uint8Array(await file.arrayBuffer()), {
       onStatus: (msg) => setConnMsg(msg),
     });
@@ -738,7 +771,7 @@ async function restoreFlstFromFile(file) {
     cachedFlstParsed = flstParsed;
     fileSizes = res.fileSizes;
     renderEffectsTable();
-    setConnMsg(`Restored FLST_SEQ.ZT2 from ${file.name} and verified it.${res.omitted.length ? `\nLeft out (not on the pedal): ${res.omitted.join(", ")}` : ""}${res.backupName ? `\nPrevious index saved as ${res.backupName}` : ""}`, "ok");
+    setConnMsg(`Restored FLST_SEQ.ZT2 from ${file.name} and verified it.${res.omitted.length ? `\nLeft out (not on the pedal): ${res.omitted.join(", ")}` : ""}${res.backupName ? `\nPrevious index saved as ${res.backupName}` : ""}${res.currentReadable ? "" : "\nThe pedal's previous index was missing or damaged."}`, "ok");
   } catch (e) {
     setConnMsg(`Restore error: ${e.message}`, "err");
   } finally {
@@ -751,22 +784,22 @@ async function downloadEffectFromPedal(fileName) {
   setBusy(true);
   try {
     const client = await connectPedal();
-    setConnMsg(`Downloading ${fileName}...`);
+    setRowMsg(fileName, `Downloading ${fileName}...`);
     const zicName = companionName(fileName, "ZIC");
     const zirName = companionName(fileName, "ZIR");
     const downloaded = await client.withSession(async (identity) => {
       connectedIdentity = identity;
       updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
-      if (!ok) throw new Error(`${fileName} not found on pedal flash (listed as uninstalled in FLST_SEQ.ZT2).`);
+      if (!ok) throw new Error(`${fileName} has no file on the pedal.`);
       const out = [{ name: fileName, data: await client.fileDownload(fileName) }];
       if (identity && identity.requiresZic) {
         if (fileSizes.has(zicName.toUpperCase()) || await client.fileCheck(zicName)) {
-          setConnMsg(`Downloading ${zicName}...`);
+          setRowMsg(fileName, `Downloading ${zicName}...`);
           out.push({ name: zicName, data: await client.fileDownload(zicName) });
         }
         if (fileSizes.has(zirName.toUpperCase())) {
-          setConnMsg(`Downloading ${zirName}...`);
+          setRowMsg(fileName, `Downloading ${zirName}...`);
           out.push({ name: zirName, data: await client.fileDownload(zirName) });
         }
       }
@@ -777,9 +810,9 @@ async function downloadEffectFromPedal(fileName) {
       else setTimeout(() => downloadBlob(f.data, f.name), idx * 200);
     });
     const summary = downloaded.map(f => `${f.name} (${f.data.length} B)`).join(" + ");
-    setConnMsg(`Downloaded ${summary}.`, "ok");
+    setRowMsg(fileName, `Downloaded ${summary}.`, "ok");
   } catch (e) {
-    setConnMsg(e.message, "err");
+    setRowMsg(fileName, e.message, "err");
   } finally {
     setBusy(false);
   }
@@ -790,7 +823,7 @@ async function handoffFromPedal(fileName, targetPage) {
   setBusy(true);
   try {
     const client = await connectPedal();
-    setConnMsg(`Downloading ${fileName} for ${targetPage}...`);
+    setRowMsg(fileName, `Downloading ${fileName} for ${targetPage}...`);
     const data = await client.withSession(async (identity) => {
       updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
@@ -803,7 +836,7 @@ async function handoffFromPedal(fileName, targetPage) {
     }));
     window.location.href = targetPage;
   } catch (e) {
-    setConnMsg(e.message, "err");
+    setRowMsg(fileName, e.message, "err");
     setBusy(false);
   }
 }
@@ -819,9 +852,10 @@ async function uninstallEffectFromPedal(fileName) {
   if (!confirm(`Uninstall ${fileName}${extraMsg} from your pedal and remove it from FLST_SEQ.ZT2?`)) return;
   setBusy(true);
   try {
+    document.getElementById("uploadStatus").classList.add("hidden");
     const res = await ZoomMidi.uninstallEffectFromPedal(fileName, {
       expectedKey: listIdentity ? listIdentity.key : null,
-      onStatus: (msg) => setConnMsg(msg),
+      onStatus: (msg) => setRowMsg(fileName, msg),
     });
     connectedIdentity = listIdentity = res.identity;
     updatePedalPill(res.identity, res.portName);
@@ -831,9 +865,9 @@ async function uninstallEffectFromPedal(fileName) {
     fileSizes = res.fileSizes;
     updateDiskPill(res.diskUsage);
     renderEffectsTable();
-    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.${res.backupName ? ` Index backup: ${res.backupName}` : ""}`, "ok");
+    setRowMsg(fileName, `Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.${res.backupName ? ` Index backup: ${res.backupName}` : ""}`, "ok");
   } catch (e) {
-    setConnMsg(`Uninstall error: ${e.message}`, "err");
+    setRowMsg(fileName, `Uninstall error: ${e.message}`, "err");
   } finally {
     setBusy(false);
   }
