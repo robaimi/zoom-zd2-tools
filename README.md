@@ -45,8 +45,10 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
 - **Verified on hardware (Zoom G1X FOUR):**
   - `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). `VOL` sweeps cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
+  - Installing over USB from the web app.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are flagged with a warning on MS+ targets.
+  - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app.
 - **Confirmed G1X FOUR firmware limits & gotchas:**
   - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
   - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.
@@ -69,4 +71,4 @@ The tests use synthetic `.ZD2` files and a simulated pedal. They need no Zoom bi
 
 - **Credits:** [`mungewell/zoom-zt2`](https://github.com/mungewell/zoom-zt2) for Zoom `.ZD2` upload tooling and format research, and [Comet Flower Labs](https://github.com/Comet-Flower-Labs) for documenting the 56-byte ELF parameter table.
 - **License:** Licensed under [0BSD (BSD Zero Clause)](LICENSE) — use, copy, modify, or redistribute freely without attribution.
-- **AI Disclosure:** Built with **Gemini** for binary inspection and code, human hardware-tested on a Zoom G1X FOUR. Code from this repo is not intended for submission to `zoom-zt2` (see its `ai.md`).
+- **AI Disclosure:** Built with **Gemini** (binary inspection and code) and **Claude** (code review, fixes and tests), human hardware-tested on a Zoom G1X FOUR and MS-50G+. Code from this repo is not intended for submission to `zoom-zt2` (see its `ai.md`).
