@@ -276,6 +276,7 @@
   .note strong { color: var(--text); }
   .note a { color: var(--accent); text-decoration: none; }
   .note a:hover { text-decoration: underline; }
+  .drop:focus-visible, .flst-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none; }
 </style>
 </head>
@@ -366,8 +367,15 @@
   </div>
 </div>
 
-<script src="zoom_midi.js"></script>
+<script src="zoom_midi.js?v=20261218"></script>
 <script>
+const {
+  crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
+  USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
+  checkDisplayName, clickOnKey,
+  TARGETS, describeZd2Compatibility, isAlreadyCompatible,
+} = ZoomMidi;
+
 const GROUPS = {
   0x01: { name: "DYNAMICS",   info: "DYNDYNMCS" },
   0x02: { name: "FILTER",     info: "FLTFILTER" },
@@ -382,74 +390,7 @@ const GROUPS = {
   0x14: { name: "AG MODEL",   info: "AGMAG MOD" },
 };
 
-const TARGETS = {
-  g1xfour:  { label: "G1X FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
-  g1four:   { label: "G1 FOUR",   orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
-  a1xfour:  { label: "A1X FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
-  a1four:   { label: "A1 FOUR",   orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
-  b1xfour:  { label: "B1X FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
-  b1four:   { label: "B1 FOUR",   orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
-  g3xn:     { label: "G3Xn",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  g3n:      { label: "G3n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  g5n:      { label: "G5n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  b3n:      { label: "B3n",       orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-  ms50gp:   { label: "MS-50G+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
-  ms60bp:   { label: "MS-60B+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
-  ms70cdrp: { label: "MS-70CDR+", clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: false, requiresZic: true },
-};
-
-const CRC32_TABLE = new Uint32Array(256);
-for (let i = 0; i < 256; i++) {
-  let c = i;
-  for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-  CRC32_TABLE[i] = c >>> 0;
-}
-
-function crc32(bytes, start, end) {
-  let crc = 0xFFFFFFFF;
-  for (let i = start; i < end; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xFFFFFFFF) >>> 0;
-}
-
-const dec = new TextDecoder("utf-8", { fatal: false });
 const enc = new TextEncoder();
-
-function readU32(bytes, off) {
-  return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
-}
-
-function writeU32(bytes, off, val) {
-  bytes[off] = val & 0xFF;
-  bytes[off + 1] = (val >>> 8) & 0xFF;
-  bytes[off + 2] = (val >>> 16) & 0xFF;
-  bytes[off + 3] = (val >>> 24) & 0xFF;
-}
-
-function findBytes(haystack, needle, start = 0) {
-  outer: for (let i = start; i <= haystack.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
-    }
-    return i;
-  }
-  return -1;
-}
-
-function readCString(bytes, start, maxLen) {
-  let end = start;
-  const limit = Math.min(bytes.length, start + maxLen);
-  while (end < limit && bytes[end] !== 0) end++;
-  return dec.decode(bytes.subarray(start, end));
-}
-
-function writePaddedAscii(bytes, start, len, str) {
-  for (let i = 0; i < len; i++) bytes[start + i] = 0;
-  for (let i = 0; i < Math.min(len - 1, str.length); i++) {
-    bytes[start + i] = str.charCodeAt(i) & 0x7F;
-  }
-}
 
 function parsePrmeParamCount(bytes) {
   const idx = findBytes(bytes, enc.encode("PRME"));
@@ -463,21 +404,6 @@ function parsePrmeParamCount(bytes) {
   } catch {
     return 0;
   }
-}
-
-function parseFlstIds(bytes) {
-  const ids = new Map();
-  for (let off = 0; off + 26 <= bytes.length; off += 26) {
-    let any = false;
-    for (let k = 0; k < 26; k++) { if (bytes[off + k] !== 0) { any = true; break; } }
-    if (!any) continue;
-    const tag = readCString(bytes, off, 4);
-    if (tag === ">>>" || tag === "<<<") continue;
-    const name = readCString(bytes, off, 12);
-    const eid = readU32(bytes, off + 19);
-    if (name && eid) ids.set(eid, name);
-  }
-  return ids;
 }
 
 function defaultTargetGroup(origGroup, targetKey) {
@@ -514,63 +440,6 @@ function suggestPortId(origId, targetGroup, targetKey, usedIds) {
     }
   }
   return { id: cand, reason: reasons.join("; ") };
-}
-
-function describeZd2Compatibility(raw) {
-  const b0 = raw[0x0C];
-  const b1 = raw[0x0D];
-  const guitar = Boolean(raw[0x10] & 0x01);
-  const acoustic = Boolean(raw[0x12] & 0x01);
-  const bass = Boolean(raw[0x14] & 0x01);
-  const isPedalGroup = raw[0x5F] === 0x0B;
-  const labels = [];
-
-  if (b0 & 0x02) {
-    let any = false;
-    if (guitar) { labels.push(isPedalGroup ? "G1X FOUR" : "G1/G1X FOUR"); any = true; }
-    if (acoustic) { labels.push(isPedalGroup ? "A1X FOUR" : "A1/A1X FOUR"); any = true; }
-    if (bass) { labels.push(isPedalGroup ? "B1X FOUR" : "B1/B1X FOUR"); any = true; }
-    if (!any) labels.push(isPedalGroup ? "FOUR X-series" : "FOUR-series");
-  }
-  if (b0 & 0x01) {
-    let any = false;
-    if (guitar) { labels.push("G3n/G3Xn/G5n"); any = true; }
-    if (bass) { labels.push("B3n"); any = true; }
-    if (!any) labels.push("n-series");
-  }
-  if (b0 & 0x04) labels.push("GCE-3");
-
-  const newer = [];
-  if (b0 & 0x08) newer.push("G6/G11/B6");
-  if (b0 & 0x20) newer.push("B2 FOUR");
-  if (b0 & 0x80) newer.push("MS-50G+/60B+/70CDR+");
-  if (b1 & 0x01) newer.push("MS-200D+");
-  if (b1 & 0x02) newer.push("MS-80IR+");
-
-  const hasFourOrN = Boolean(b0 & 0x03);
-  const incompatibleGen = newer.length > 0 && !hasFourOrN;
-  const allLabels = [...labels, ...newer];
-  return {
-    labels: allLabels,
-    summary: allLabels.length ? allLabels.join(", ") : "Unknown target flags",
-    incompatibleGen,
-    newer,
-  };
-}
-
-function isAlreadyCompatible(raw, origGroup, origId, targetKey, compat) {
-  const tgt = TARGETS[targetKey];
-  if (tgt.requiresZic) {
-    if (!(raw[0x0C] & 0x80)) return false;
-    return tgt.groups.includes(origGroup);
-  }
-  if (compat && compat.incompatibleGen) return false;
-  for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
-    if ((raw[0x0C + parseInt(relStr, 10)] & mask) !== mask) return false;
-  }
-  if (!tgt.groups.includes(origGroup)) return false;
-  if (tgt.requireB2Zero && (((origId >>> 16) & 0xFF) !== 0)) return false;
-  return true;
 }
 
 function compatibilityWarnings(raw, fileName, targetKey, compat) {
@@ -610,34 +479,6 @@ function compatibilityWarnings(raw, fileName, targetKey, compat) {
     }
   }
   return warns;
-}
-
-const USED_IDS_KEY = "zoom_zd2_used_ids_v1";
-
-function loadSavedIds() {
-  const m = new Map();
-  try {
-    const raw = localStorage.getItem(USED_IDS_KEY);
-    if (!raw) return m;
-    const obj = JSON.parse(raw);
-    for (const [hex, info] of Object.entries(obj)) {
-      const n = parseInt(hex, 16) >>> 0;
-      if (!Number.isNaN(n) && info && typeof info === "object") {
-        m.set(n, { file: String(info.file || ""), key: String(info.key || "") });
-      }
-    }
-  } catch {}
-  return m;
-}
-
-function persistSavedIds(map) {
-  try {
-    const obj = {};
-    for (const [n, info] of map.entries()) {
-      obj["0x" + n.toString(16).padStart(8, "0")] = info;
-    }
-    localStorage.setItem(USED_IDS_KEY, JSON.stringify(obj));
-  } catch {}
 }
 
 let loaded = null;
@@ -802,7 +643,7 @@ document.getElementById("newId").addEventListener("input", () => {
 });
 
 document.getElementById("outFile").addEventListener("input", () => {
-  updateIdStatus();
+  refreshSuggestions();
 });
 
 document.getElementById("clearHistoryBtn").addEventListener("click", () => {
@@ -833,6 +674,7 @@ function loadFlstFile(f) {
 const flstDrop = document.getElementById("flstDrop");
 const flstInput = document.getElementById("flstInput");
 flstDrop.addEventListener("click", () => flstInput.click());
+clickOnKey(flstDrop);
 flstInput.addEventListener("change", e => loadFlstFile(e.target.files[0]));
 ["dragenter", "dragover"].forEach(evt =>
   flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.add("drag"); })
@@ -845,19 +687,6 @@ flstDrop.addEventListener("drop", e => {
   const f = arr.find(x => /\.zt2$/i.test(x.name)) || arr[0];
   loadFlstFile(f);
 });
-
-function bytesToBase64(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 function handleFile(file) {
   file.arrayBuffer().then(buf => handleBytes(new Uint8Array(buf), file.name));
@@ -885,10 +714,10 @@ function handleBytes(raw, fileName) {
       userEditedId = false;
 
       document.getElementById("meta").innerHTML =
-        `<span>File: <b>${fileName}</b></span>` +
+        `<span>File: <b>${escapeHtml(fileName)}</b></span>` +
         `<span>Size: <b>${raw.length} B</b></span>` +
-        `<span>Name: <b>${origName}</b></span>` +
-        `<span>Group: <b>${origGroupName} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
+        `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
+        `<span>Group: <b>${escapeHtml(origGroupName)} (0x${origGroup.toString(16).padStart(2, "0")})</b></span>` +
         `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
         `<span>Built for: <b>${compat.summary}</b></span>`;
 
@@ -960,10 +789,11 @@ function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, t
 function runPortFromForm() {
   const targetKey = targetPedalSel.value;
   const targetGroup = parseInt(targetGroupSel.value, 10);
-  const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
-  if (!displayName) throw new Error("Display name cannot be empty.");
-  const newId = parseInt(document.getElementById("newId").value.trim(), 16) >>> 0;
-  if (Number.isNaN(newId)) throw new Error("Enter a valid hex Effect ID.");
+  let displayName = document.getElementById("displayName").value.trim();
+  if (displayName !== loaded.origName) displayName = checkDisplayName(displayName);
+  const idText = document.getElementById("newId").value.trim();
+  const newId = parseInt(idText, 16) >>> 0;
+  if (Number.isNaN(parseInt(idText, 16))) throw new Error("Enter a valid hex Effect ID.");
 
   const outFile = document.getElementById("outFile").value.trim() || "PORT_FX.ZD2";
   const { out, newCrc } = buildPortedZd2(
@@ -1051,9 +881,10 @@ installPedalBtn.addEventListener("click", async () => {
     const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
     const zicNote = done.zicBytes ? ` + ${done.zicName}` : "";
     const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const bkNote = res.backupName ? ` · index backup: ${res.backupName}` : "";
     const verb = done.replaced ? "Replaced" : "Installed";
     stEl.className = "status ok";
-    stEl.textContent = `✓ ${verb} ${done.fileName}${zicNote} on ${pedalLabel} · group=${GROUPS[targetGroup].name} · id=${ZoomMidi.hexId(done.id)}${renumNote}${duNote}.`;
+    stEl.textContent = `✓ ${verb} ${done.fileName}${zicNote} on ${pedalLabel} · group=${GROUPS[targetGroup].name} · id=${ZoomMidi.hexId(done.id)}${renumNote}${duNote}${bkNote}.`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;
@@ -1078,6 +909,7 @@ function pickZd2File(fileList) {
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
+clickOnKey(drop);
 fileInput.addEventListener("change", e => {
   const f = pickZd2File(e.target.files);
   if (f) handleFile(f);

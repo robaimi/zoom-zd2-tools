@@ -46,6 +46,10 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - `.ZD2` names sent to a pedal must pass `assertPedalFileName()`; the index filename field is 12 bytes.
 - A filename may appear in only one category of the index.
 - `connectPedal()` must refuse to run with more than one Zoom MIDI device connected; there is no pedal picker.
+- Before the first write, call `backupFlstOnce()`, and ask before replacing a file already on the pedal.
+- Escape anything from a file or pedal with `escapeHtml()` before putting it in `innerHTML`.
+- When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
+- `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match.
 
 ## Testing & Repo Hygiene
 

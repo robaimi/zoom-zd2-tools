@@ -228,6 +228,7 @@
   .note strong { color: var(--text); }
   .note a { color: var(--accent); text-decoration: none; }
   .note a:hover { text-decoration: underline; }
+  .drop:focus-visible, .flst-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none; }
 </style>
 </head>
@@ -301,8 +302,8 @@
         <button id="clearStagedBtn" class="secondary sm">Clear</button>
       </div>
       <div id="uploadProgress" class="progress hidden"><div id="uploadProgressBar" class="progress-bar"></div></div>
-      <div id="uploadStatus" class="status hidden"></div>
     </div>
+    <div id="uploadStatus" class="status hidden"></div>
   </div>
 
   <div id="effectsCard" class="card hidden">
@@ -337,16 +338,17 @@
   </div>
 
   <div class="card note">
-    <strong>Safety checks:</strong> Always download a backup of <code>FLST_SEQ.ZT2</code> first. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). On MS-50G+ / MS-60B+ / MS-70CDR+ pedals, matching <code>.ZIC</code> icons are uploaded automatically (custom <code>.ZIC</code>/<code>.ZIR</code> if dropped, otherwise a generated labeled icon) and downloaded or removed alongside <code>.ZD2</code>.<br><br>
+    <strong>Safety checks:</strong> The pedal's <code>FLST_SEQ.ZT2</code> is saved to your downloads before the first change in a tab. That is the index only, so download any effect you want to keep before replacing or uninstalling it. Before writing, this tool verifies flash space headroom and checks every queued file against your pedal's live <code>FLST_SEQ.ZT2</code> (preventing the <em>"Missing effect / Not found"</em> index bug). On MS-50G+ / MS-60B+ / MS-70CDR+ pedals, matching <code>.ZIC</code> icons are uploaded automatically (custom <code>.ZIC</code>/<code>.ZIR</code> if dropped, otherwise a generated labeled icon) and downloaded or removed alongside <code>.ZD2</code>.<br><br>
     <strong>Credits &amp; disclosure:</strong> Protocol derived directly from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">mungewell/zoom-zt2</a>. Built with <strong>Gemini</strong>; source on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
 
-<script src="zoom_midi.js"></script>
+<script src="zoom_midi.js?v=20261218"></script>
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
-  flstEntries, assertPedalFileName, readLiveFlst,
+  flstEntries, assertPedalFileName, readLiveFlst, rememberFlst, escapeHtml, clickOnKey,
+  TARGETS, describeZd2Compatibility, isAlreadyCompatible,
   parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
   cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal,
 } = ZoomMidi;
@@ -469,10 +471,10 @@ function renderEffectsTable() {
       ? "Remove this effect (and matching .ZIC/.ZIR) from your pedal and FLST_SEQ.ZT2"
       : "Remove this effect from your pedal and FLST_SEQ.ZT2";
     tr.innerHTML =
-      `<td><b>${r.effect}</b></td>` +
+      `<td><b>${escapeHtml(r.effect)}</b></td>` +
       `<td>${gName}</td>` +
       `<td>${hexId(r.id)}</td>` +
-      `<td>${r.version}</td>` +
+      `<td>${escapeHtml(r.version)}</td>` +
       `<td>${szCell}</td>` +
       `<td><div class="fx-actions">` +
       `<button class="secondary sm" data-act="dl" ${onPedal ? "" : "disabled"} title="${dlTitle}">Download</button>` +
@@ -553,14 +555,23 @@ function renderQueue() {
     }
     seenIds.set(item.id, upper);
 
+    let compatTag = "";
+    const key = connectedIdentity && connectedIdentity.key;
+    if (item.crcOk && TARGETS[key]) {
+      const compat = describeZd2Compatibility(item.bytes);
+      if (!isAlreadyCompatible(item.bytes, item.group, item.id, key, compat)) {
+        compatTag = `<br><span style="color:var(--warn);">Not marked for ${escapeHtml(connectedIdentity.label)} (built for ${escapeHtml(compat.summary)})</span>`;
+      }
+    }
+
     const tr = document.createElement("tr");
     tr.innerHTML =
-      `<td><b>${item.fileName}</b>${extraTag}</td>` +
-      `<td>${item.displayName}</td>` +
+      `<td><b>${escapeHtml(item.fileName)}</b>${extraTag}</td>` +
+      `<td>${escapeHtml(item.displayName)}</td>` +
       `<td>${gName}</td>` +
       `<td>${hexId(item.id)}</td>` +
       `<td>${formatBytes(itemBytes)}</td>` +
-      `<td style="color:${color};">${badge}</td>` +
+      `<td style="color:${color};">${escapeHtml(badge)}${compatTag}</td>` +
       `<td style="text-align:right;"><button class="secondary sm" data-rm="${idx}" title="Remove">×</button></td>`;
     tr.querySelector(`[data-rm="${idx}"]`).addEventListener("click", () => {
       queue.splice(idx, 1);
@@ -690,6 +701,7 @@ async function readPedalEffects() {
     const modelNote = identity ? ` from ${identity.label}` : "";
     setConnMsg(`Loaded FLST_SEQ.ZT2${modelNote} (${flstRaw.length} B, ${flstEntries(flstParsed).length} effects).`, "ok");
     renderEffectsTable();
+    return true;
   } catch (e) {
     setConnMsg(e.message, "err");
   } finally {
@@ -700,13 +712,11 @@ async function readPedalEffects() {
 
 async function backupFlstFromPedal() {
   if (busy) return;
-  if (flstRaw) {
-    downloadBlob(flstRaw, "FLST_SEQ.ZT2");
-    setConnMsg(`Saved FLST_SEQ.ZT2 (${flstRaw.length} B).`, "ok");
-    return;
-  }
-  await readPedalEffects();
-  if (flstRaw) downloadBlob(flstRaw, "FLST_SEQ.ZT2");
+  // Always read again: the copy in memory may be from another pedal or an earlier state.
+  if (!(await readPedalEffects())) return;
+  downloadBlob(flstRaw, "FLST_SEQ.ZT2");
+  rememberFlst(flstRaw);
+  setConnMsg(`Saved the pedal's current FLST_SEQ.ZT2 (${flstRaw.length} B).`, "ok");
 }
 
 async function downloadEffectFromPedal(fileName) {
@@ -794,7 +804,7 @@ async function uninstallEffectFromPedal(fileName) {
     fileSizes = res.fileSizes;
     updateDiskPill(res.diskUsage);
     renderEffectsTable();
-    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.`, "ok");
+    setConnMsg(`Uninstalled ${fileName}${extraMsg} and updated FLST_SEQ.ZT2.${res.backupName ? ` Index backup: ${res.backupName}` : ""}`, "ok");
   } catch (e) {
     setConnMsg(`Uninstall error: ${e.message}`, "err");
   } finally {
@@ -852,7 +862,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
     const assetNote = assetParts.length ? ` (+ ${assetParts.join(", ")})` : "";
     const names = res.installed.map(i => i.fileName).join(", ");
     upSt.className = "status ok";
-    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names})${assetNote} and updated FLST_SEQ.ZT2.${renumNote}`;
+    upSt.textContent = `✓ Installed ${res.installed.length} effect${res.installed.length === 1 ? "" : "s"} (${names})${assetNote} and updated FLST_SEQ.ZT2.${renumNote}${res.backupName ? `\nIndex backup: ${res.backupName}` : ""}`;
     queue = [];
     pendingCompanions.clear();
   } catch (e) {
@@ -884,6 +894,7 @@ document.getElementById("clearStagedBtn").addEventListener("click", () => {
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
+clickOnKey(drop);
 fileInput.addEventListener("change", e => {
   addFilesToQueue(e.target.files);
   fileInput.value = "";

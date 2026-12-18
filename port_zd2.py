@@ -10,6 +10,8 @@ Examples:
     python3 port_zd2.py B_COMP.ZD2 --target g1xfour -o B_COMP_G.ZD2
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -360,6 +362,18 @@ def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[s
     return warns
 
 
+def check_display_name(name: str) -> str:
+    if not re.fullmatch(r"[\x20-\x7e]{1,10}", name) or not name.strip():
+        raise ValueError(f"Display name must be 1-10 plain ASCII characters (got '{name}')")
+    return name
+
+
+def drop_own_entry(flst_ids: dict[int, str], output_path: str) -> dict[int, str]:
+    """Ignore the entry this output replaces, as the web app does."""
+    own = os.path.basename(output_path).upper()
+    return {eid: name for eid, name in flst_ids.items() if name.upper() != own}
+
+
 def port_zd2(
     raw: bytes,
     target_key: str,
@@ -382,6 +396,9 @@ def port_zd2(
         target_group = default_target_group(orig_group, target_key)
     if target_group not in GROUPS:
         raise ValueError(f"Unsupported group 0x{target_group:02x}")
+    if target_group not in tgt["groups"]:
+        allowed = ", ".join(GROUPS[g][0] for g in tgt["groups"])
+        raise ValueError(f"{tgt['label']} has no {GROUPS[target_group][0]} category. Choose from: {allowed}")
 
     if new_id is None:
         new_id, id_reason = suggest_port_id(orig_id, target_group, target_key, used_ids)
@@ -392,8 +409,10 @@ def port_zd2(
         if tgt["require_b2_zero"] and ((new_id >> 16) & 0xFF) != 0:
             raise ValueError(f"Byte 2 of Effect ID should be 0x00 for {tgt['label']} visibility (got 0x{new_id:08x})")
 
-    final_name = (display_name.strip()[:10] if display_name else orig_name)
-    if not final_name:
+    final_name = display_name.strip() if display_name else orig_name
+    if final_name != orig_name:
+        check_display_name(final_name)
+    elif not final_name:
         raise ValueError("Display name cannot be empty")
 
     out = bytearray(raw)
@@ -423,7 +442,7 @@ def port_zd2(
         out[0x64:0x6F] = final_name.encode("ascii")[:10].ljust(11, b"\x00")
         elf_start = out.find(b"\x7fELF")
         if elf_start != -1 and orig_name:
-            needle = orig_name.encode("ascii").ljust(12, b"\x00") + b"\xff\xff\xff\xff"
+            needle = raw[0x64:0x6F].split(b"\x00")[0].ljust(12, b"\x00") + b"\xff\xff\xff\xff"
             name_hit = out.find(needle, elf_start)
             if name_hit != -1:
                 out[name_hit : name_hit + 12] = final_name.encode("ascii")[:11].ljust(12, b"\x00")
@@ -516,6 +535,8 @@ def main() -> None:
                 except ValueError as e:
                     print(f"  {e}")
 
+            sug_out = default_output_path(args.input, args.target)
+            flst_ids = drop_own_entry(flst_ids, sug_out)
             sug_id, reason = suggest_port_id(orig_id, target_group, args.target, set(flst_ids))
             while True:
                 i_in = input(f"Effect ID ({reason}) [0x{sug_id:08x}]: ").strip()
@@ -541,16 +562,16 @@ def main() -> None:
             d_in = input(f"Display name (max 10 ASCII) [{orig_name}]: ").strip()
             display_name = (d_in or orig_name)[:10]
 
-            sug_out = default_output_path(args.input, args.target)
             o_in = input(f"Output filename [{sug_out}]: ").strip()
             output_path = o_in or sug_out
         except (KeyboardInterrupt, EOFError):
             sys.exit("\nCancelled.")
     else:
-        if new_id is not None and new_id in flst_ids:
-            sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst}")
         if not output_path:
             output_path = default_output_path(args.input, args.target)
+        flst_ids = drop_own_entry(flst_ids, output_path)
+        if new_id is not None and new_id in flst_ids:
+            sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst}")
 
     if is_same_file(args.input, output_path):
         sys.exit(f"Error: {output_path} is the source file. Choose a different -o path.")
@@ -587,4 +608,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, struct.error) as exc:
+        sys.exit(f"Error: {exc}")

@@ -286,6 +286,7 @@
   .note strong { color: var(--text); }
   .note a { color: var(--accent); text-decoration: none; }
   .note a:hover { text-decoration: underline; }
+  .drop:focus-visible, .flst-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hidden { display: none; }
 </style>
 </head>
@@ -376,66 +377,21 @@
   </div>
 </div>
 
-<script src="zoom_midi.js"></script>
+<script src="zoom_midi.js?v=20261218"></script>
 <script>
+const {
+  crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
+  USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
+  checkDisplayName, clickOnKey,
+} = ZoomMidi;
+
 const G1X_HEADER_FLAGS = new Uint8Array([
   0x07,0x00,0x00,0x00, 0x01,0x00,0x01,0x00,
   0x00,0x00,0x00,0x00, 0x80,0x00,0x00,0x00,
   0x00,0x00,0x00,0x00
 ]);
 
-const CRC32_TABLE = new Uint32Array(256);
-for (let i = 0; i < 256; i++) {
-  let c = i;
-  for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-  CRC32_TABLE[i] = c >>> 0;
-}
-
-function crc32(bytes, start, end) {
-  let crc = 0xFFFFFFFF;
-  for (let i = start; i < end; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xFFFFFFFF) >>> 0;
-}
-
-const dec = new TextDecoder("utf-8", { fatal: false });
 const enc = new TextEncoder();
-
-function readU32(bytes, off) {
-  return (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
-}
-
-function writeU32(bytes, off, val) {
-  bytes[off] = val & 0xFF;
-  bytes[off + 1] = (val >>> 8) & 0xFF;
-  bytes[off + 2] = (val >>> 16) & 0xFF;
-  bytes[off + 3] = (val >>> 24) & 0xFF;
-}
-
-function findBytes(haystack, needle, start = 0) {
-  outer: for (let i = start; i <= haystack.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
-    }
-    return i;
-  }
-  return -1;
-}
-
-function readCString(bytes, start, maxLen) {
-  let end = start;
-  const limit = Math.min(bytes.length, start + maxLen);
-  while (end < limit && bytes[end] !== 0) end++;
-  return dec.decode(bytes.subarray(start, end));
-}
-
-function writePaddedAscii(bytes, start, len, str) {
-  for (let i = 0; i < len; i++) bytes[start + i] = 0;
-  for (let i = 0; i < Math.min(len - 1, str.length); i++) {
-    bytes[start + i] = str.charCodeAt(i) & 0x7F;
-  }
-}
 
 function normName(s) {
   return s.replace(/\s+/g, "").toLowerCase();
@@ -499,7 +455,8 @@ function patchPrmJson(bytes, tag, targetIdx) {
   const idx = findBytes(bytes, enc.encode(tag));
   if (idx === -1) return bytes;
   const size = readU32(bytes, idx + 4);
-  const text = dec.decode(bytes.subarray(idx + 8, idx + 8 + size));
+  // One character per byte, so non-ASCII text in the chunk survives unchanged.
+  const text = Array.from(bytes.subarray(idx + 8, idx + 8 + size), b => String.fromCharCode(b)).join("");
   const re = /"pedal"\s*:\s*(true|false)/g;
   const matches = [];
   let m;
@@ -516,7 +473,7 @@ function patchPrmJson(bytes, tag, targetIdx) {
     outText = outText.slice(0, valStart) + repl + outText.slice(valStart + spanLen);
   }
 
-  const encoded = enc.encode(outText);
+  const encoded = Uint8Array.from(outText, c => c.charCodeAt(0));
   if (encoded.length === size) {
     bytes.set(encoded, idx + 8);
     return bytes;
@@ -529,19 +486,11 @@ function patchPrmJson(bytes, tag, targetIdx) {
   return resized;
 }
 
-function parseFlstIds(bytes) {
-  const ids = new Map();
-  for (let off = 0; off + 26 <= bytes.length; off += 26) {
-    let any = false;
-    for (let k = 0; k < 26; k++) { if (bytes[off + k] !== 0) { any = true; break; } }
-    if (!any) continue;
-    const tag = readCString(bytes, off, 4);
-    if (tag === ">>>" || tag === "<<<") continue;
-    const name = readCString(bytes, off, 12);
-    const eid = readU32(bytes, off + 19);
-    if (name && eid) ids.set(eid, name);
-  }
-  return ids;
+// Same rule as suggest_filename() in pedalize_zd2.py: the slot number keeps each parameter's file separate.
+function suggestFileName(fileName, slot) {
+  const stem = fileName.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
+  const n = String(slot);
+  return ("PDL_" + stem.slice(0, 4 - n.length) + n).toUpperCase() + ".ZD2";
 }
 
 function suggestEffectId(origId, paramName, usedIds, group = 0x0B) {
@@ -559,39 +508,12 @@ function suggestEffectId(origId, paramName, usedIds, group = 0x0B) {
   return cand;
 }
 
-const USED_IDS_KEY = "zoom_zd2_used_ids_v1";
-
-function loadSavedIds() {
-  const m = new Map();
-  try {
-    const raw = localStorage.getItem(USED_IDS_KEY);
-    if (!raw) return m;
-    const obj = JSON.parse(raw);
-    for (const [hex, info] of Object.entries(obj)) {
-      const n = parseInt(hex, 16) >>> 0;
-      if (!Number.isNaN(n) && info && typeof info === "object") {
-        m.set(n, { file: String(info.file || ""), key: String(info.key || "") });
-      }
-    }
-  } catch {}
-  return m;
-}
-
-function persistSavedIds(map) {
-  try {
-    const obj = {};
-    for (const [n, info] of map.entries()) {
-      obj["0x" + n.toString(16).padStart(8, "0")] = info;
-    }
-    localStorage.setItem(USED_IDS_KEY, JSON.stringify(obj));
-  } catch {}
-}
-
 let loaded = null;
 let flstIds = new Map();
 let flstSourceLabel = "";
 let savedIds = loadSavedIds();
 let userEditedId = false;
+let userEditedFile = false;
 
 function currentPairKey() {
   if (!loaded) return "";
@@ -687,6 +609,8 @@ document.getElementById("newId").addEventListener("input", () => {
 });
 
 document.getElementById("outFile").addEventListener("input", () => {
+  userEditedFile = true;
+  resuggestIdIfAuto();
   updateFlstCheckStatus();
 });
 
@@ -720,6 +644,7 @@ function loadFlstFile(f) {
 const flstDrop = document.getElementById("flstDrop");
 const flstInput = document.getElementById("flstInput");
 flstDrop.addEventListener("click", () => flstInput.click());
+clickOnKey(flstDrop);
 flstInput.addEventListener("change", e => loadFlstFile(e.target.files[0]));
 ["dragenter", "dragover"].forEach(evt =>
   flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.add("drag"); })
@@ -732,19 +657,6 @@ flstDrop.addEventListener("drop", e => {
   const f = arr.find(x => /\.zt2$/i.test(x.name)) || arr[0];
   loadFlstFile(f);
 });
-
-function bytesToBase64(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 function handleFile(file) {
   file.arrayBuffer().then(buf => handleBytes(new Uint8Array(buf), file.name));
@@ -769,12 +681,13 @@ function handleBytes(raw, fileName) {
 
       loaded = { raw, fileName, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff };
       userEditedId = false;
+      userEditedFile = false;
 
       document.getElementById("meta").innerHTML =
-        `<span>File: <b>${fileName}</b></span>` +
+        `<span>File: <b>${escapeHtml(fileName)}</b></span>` +
         `<span>Size: <b>${raw.length} B</b></span>` +
-        `<span>Name: <b>${origName}</b></span>` +
-        `<span>Group: <b>${origGroup}</b></span>` +
+        `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
+        `<span>Group: <b>${escapeHtml(origGroup)}</b></span>` +
         `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>`;
 
       const listEl = document.getElementById("paramList");
@@ -791,6 +704,7 @@ function handleBytes(raw, fileName) {
         maxInput.max = String(nativeMax);
         maxInput.value = String(nativeMax);
         maxHint.textContent = `Native max for ${elfNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
+        if (!userEditedFile) document.getElementById("outFile").value = suggestFileName(fileName, idx + 1);
         if (!userEditedId) {
           const pk = `${origId.toString(16).padStart(8, "0")}:${normName(elfNames[idx])}`;
           const sugId = suggestEffectId(origId, elfNames[idx], buildBlockedIds(pk));
@@ -808,7 +722,7 @@ function handleBytes(raw, fileName) {
         row.className = "param-row";
         row.innerHTML =
           `<input type="radio" name="targetParam" value="${i}" ${i === defaultPick ? "checked" : ""}>` +
-          `<span class="param-name">${name}</span>` +
+          `<span class="param-name">${escapeHtml(name)}</span>` +
           `<span class="param-info">slot ${i + 1} · 0–${maxVal} · def ${defVal} · flags 0x${flags.toString(16).padStart(2, "0")}</span>` +
           ((flags & 0x40) ? `<span class="badge">PEDAL</span>` : "");
         row.querySelector("input").addEventListener("change", () => syncForParam(i));
@@ -817,11 +731,8 @@ function handleBytes(raw, fileName) {
       syncForParam(defaultPick);
 
       const sugName = `PDL ${origName}`.slice(0, 10).trim();
-      const baseStem = fileName.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
-      const sugFile = (`PDL_${baseStem}`).slice(0, 8).toUpperCase() + ".ZD2";
 
       document.getElementById("displayName").value = sugName;
-      document.getElementById("outFile").value = sugFile;
 
       edEl.classList.remove("hidden");
   } catch (e) {
@@ -836,8 +747,7 @@ function buildPatchedZd2() {
   if (!picked) throw new Error("Select a parameter to bind.");
   const targetIdx = parseInt(picked.value, 10);
   const prmeIdx = loaded.paramNames.findIndex(n => normName(n) === normName(loaded.elfNames[targetIdx]));
-  const displayName = document.getElementById("displayName").value.trim().slice(0, 10);
-  if (!displayName) throw new Error("Display name cannot be empty.");
+  const displayName = checkDisplayName(document.getElementById("displayName").value.trim());
 
   const idText = document.getElementById("newId").value.trim();
   const newId = parseInt(idText, 16) >>> 0;
@@ -982,9 +892,10 @@ installPedalBtn.addEventListener("click", async () => {
     const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
     const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
     const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const bkNote = res.backupName ? ` · index backup: ${res.backupName}` : "";
     const verb = done.replaced ? "Replaced" : "Installed";
     stEl.className = "status ok";
-    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}.`;
+    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}${bkNote}.`;
   } catch (e) {
     stEl.className = "status err";
     stEl.textContent = e.message;
@@ -1009,6 +920,7 @@ function pickZd2File(fileList) {
 const drop = document.getElementById("drop");
 const fileInput = document.getElementById("fileInput");
 drop.addEventListener("click", () => fileInput.click());
+clickOnKey(drop);
 fileInput.addEventListener("change", e => {
   const f = pickZd2File(e.target.files);
   if (f) handleFile(f);

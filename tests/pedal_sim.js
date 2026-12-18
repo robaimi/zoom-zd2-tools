@@ -126,6 +126,7 @@ function fakeZd2(id, displayName = "TestFX") {
   b.fill(0, 0, 0x80);
   Z.writeAscii(b, 0, 4, "ZDLF");
   Z.writeAscii(b, 0x59, 4, "1.00");
+  b[0x0C] = 0x87; b[0x10] = 0x01; b[0x18] = 0x80; // marked for G1X FOUR and MS+
   b[0x5F] = id >>> 24;
   Z.writeAscii(b, 0x64, 10, displayName);
   return Z.rewriteZd2Id(b, id);

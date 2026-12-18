@@ -421,6 +421,186 @@
     return out;
   }
 
+  // Per-model header flags (offsets from 0x0C) and categories. Keep in step with TARGETS in port_zd2.py.
+  const TARGETS = {
+    g1xfour:  { label: "G1X FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
+    g1four:   { label: "G1 FOUR",   orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
+    a1xfour:  { label: "A1X FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
+    a1four:   { label: "A1 FOUR",   orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
+    b1xfour:  { label: "B1X FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
+    b1four:   { label: "B1 FOUR",   orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
+    g3xn:     { label: "G3Xn",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+    g3n:      { label: "G3n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+    g5n:      { label: "G5n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+    b3n:      { label: "B3n",       orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
+    ms50gp:   { label: "MS-50G+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
+    ms60bp:   { label: "MS-60B+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
+    ms70cdrp: { label: "MS-70CDR+", clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: false, requiresZic: true },
+  };
+
+  function describeZd2Compatibility(raw) {
+    const b0 = raw[0x0C];
+    const b1 = raw[0x0D];
+    const guitar = Boolean(raw[0x10] & 0x01);
+    const acoustic = Boolean(raw[0x12] & 0x01);
+    const bass = Boolean(raw[0x14] & 0x01);
+    const isPedalGroup = raw[0x5F] === 0x0B;
+    const labels = [];
+
+    if (b0 & 0x02) {
+      let any = false;
+      if (guitar) { labels.push(isPedalGroup ? "G1X FOUR" : "G1/G1X FOUR"); any = true; }
+      if (acoustic) { labels.push(isPedalGroup ? "A1X FOUR" : "A1/A1X FOUR"); any = true; }
+      if (bass) { labels.push(isPedalGroup ? "B1X FOUR" : "B1/B1X FOUR"); any = true; }
+      if (!any) labels.push(isPedalGroup ? "FOUR X-series" : "FOUR-series");
+    }
+    if (b0 & 0x01) {
+      let any = false;
+      if (guitar) { labels.push("G3n/G3Xn/G5n"); any = true; }
+      if (bass) { labels.push("B3n"); any = true; }
+      if (!any) labels.push("n-series");
+    }
+    if (b0 & 0x04) labels.push("GCE-3");
+
+    const newer = [];
+    if (b0 & 0x08) newer.push("G6/G11/B6");
+    if (b0 & 0x20) newer.push("B2 FOUR");
+    if (b0 & 0x80) newer.push("MS-50G+/60B+/70CDR+");
+    if (b1 & 0x01) newer.push("MS-200D+");
+    if (b1 & 0x02) newer.push("MS-80IR+");
+
+    const hasFourOrN = Boolean(b0 & 0x03);
+    const incompatibleGen = newer.length > 0 && !hasFourOrN;
+    const allLabels = [...labels, ...newer];
+    return {
+      labels: allLabels,
+      summary: allLabels.length ? allLabels.join(", ") : "Unknown target flags",
+      incompatibleGen,
+      newer,
+    };
+  }
+
+  function isAlreadyCompatible(raw, origGroup, origId, targetKey, compat) {
+    const tgt = TARGETS[targetKey];
+    if (tgt.requiresZic) {
+      if (!(raw[0x0C] & 0x80)) return false;
+      return tgt.groups.includes(origGroup);
+    }
+    if (compat && compat.incompatibleGen) return false;
+    for (const [relStr, mask] of Object.entries(tgt.orFlags)) {
+      if ((raw[0x0C + parseInt(relStr, 10)] & mask) !== mask) return false;
+    }
+    if (!tgt.groups.includes(origGroup)) return false;
+    if (tgt.requireB2Zero && (((origId >>> 16) & 0xFF) !== 0)) return false;
+    return true;
+  }
+
+  function findBytes(haystack, needle, start = 0) {
+    outer: for (let i = start; i <= haystack.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) {
+        if (haystack[i + j] !== needle[j]) continue outer;
+      }
+      return i;
+    }
+    return -1;
+  }
+
+  function writePaddedAscii(bytes, start, len, str) {
+    for (let i = 0; i < len; i++) bytes[start + i] = 0;
+    for (let i = 0; i < Math.min(len - 1, str.length); i++) {
+      bytes[start + i] = str.charCodeAt(i) & 0x7F;
+    }
+  }
+
+  function parseFlstIds(bytes) {
+    const ids = new Map();
+    for (let off = 0; off + 26 <= bytes.length; off += 26) {
+      let any = false;
+      for (let k = 0; k < 26; k++) { if (bytes[off + k] !== 0) { any = true; break; } }
+      if (!any) continue;
+      const tag = readCString(bytes, off, 4);
+      if (tag === ">>>" || tag === "<<<") continue;
+      const name = readCString(bytes, off, 12);
+      const eid = readU32(bytes, off + 19);
+      if (name && eid) ids.set(eid, name);
+    }
+    return ids;
+  }
+
+  const USED_IDS_KEY = "zoom_zd2_used_ids_v1";
+
+  function loadSavedIds() {
+    const m = new Map();
+    try {
+      const raw = localStorage.getItem(USED_IDS_KEY);
+      if (!raw) return m;
+      const obj = JSON.parse(raw);
+      for (const [hex, info] of Object.entries(obj)) {
+        const n = parseInt(hex, 16) >>> 0;
+        if (!Number.isNaN(n) && info && typeof info === "object") {
+          m.set(n, { file: String(info.file || ""), key: String(info.key || "") });
+        }
+      }
+    } catch {}
+    return m;
+  }
+
+  function persistSavedIds(map) {
+    try {
+      const obj = {};
+      for (const [n, info] of map.entries()) {
+        obj["0x" + n.toString(16).padStart(8, "0")] = info;
+      }
+      localStorage.setItem(USED_IDS_KEY, JSON.stringify(obj));
+    } catch {}
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  }
+
+  function checkDisplayName(name) {
+    if (!/^[\x20-\x7E]{1,10}$/.test(name)) {
+      throw new Error("Display name must be 1-10 plain ASCII characters.");
+    }
+    return name;
+  }
+
+  // Make a click-only element work from the keyboard.
+  function clickOnKey(el) {
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.addEventListener("keydown", (e) => {
+      if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      el.click();
+    });
+  }
+
+  // Save the pedal's index to disk before changing it. Skips indexes this tab already
+  // saved or wrote, so a run of installs produces one backup of the original.
+  const KNOWN_FLST_KEY = "zoom_zd2_known_flst_v1";
+  const knownFlst = new Set();
+  function isKnownFlst(raw) {
+    try { JSON.parse(sessionStorage.getItem(KNOWN_FLST_KEY) || "[]").forEach(c => knownFlst.add(c)); } catch {}
+    return knownFlst.has(crc32(raw));
+  }
+  function rememberFlst(raw) {
+    isKnownFlst(raw);
+    knownFlst.add(crc32(raw));
+    try { sessionStorage.setItem(KNOWN_FLST_KEY, JSON.stringify([...knownFlst])); } catch {}
+  }
+  function backupFlstOnce(raw, identity, backupFn) {
+    if (isKnownFlst(raw)) return null;
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+    const name = `FLST_SEQ_${(identity && identity.key) || "pedal"}_${stamp}.ZT2`;
+    (backupFn || downloadBlob)(raw, name);
+    rememberFlst(raw);
+    return name;
+  }
+
   function bytesToBase64(bytes) {
     let bin = "";
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -705,7 +885,10 @@
       try {
         await client.fileUpload(FLST_NAME, bytes);
         const rb = await client.fileDownload(FLST_NAME);
-        if (rb.length === bytes.length && rb.every((b, i) => b === bytes[i])) return;
+        if (rb.length === bytes.length && rb.every((b, i) => b === bytes[i])) {
+          rememberFlst(bytes);
+          return;
+        }
       } catch {}
     }
     throw new Error(
@@ -728,11 +911,12 @@
         );
       }
       onStatus("Reading live FLST_SEQ.ZT2...");
-      const { parsed, sizes } = await readLiveFlst(client);
+      const { raw, parsed, sizes } = await readLiveFlst(client);
       const inIndex = flstEntries(parsed).some(e => e.effect.toUpperCase() === upper);
       if (!inIndex && !sizes.has(upper)) {
         throw new Error(`${fileName} is not on the connected pedal. Click Read Pedal Effects to refresh the list.`);
       }
+      const backupName = backupFlstOnce(raw, identity, opts.backupFn);
       const removed = [];
       for (const name of [fileName, companionName(fileName, "ZIC"), companionName(fileName, "ZIR")]) {
         if (!sizes.has(name.toUpperCase())) continue;
@@ -750,6 +934,7 @@
         identity,
         portName: client.input.name,
         removed,
+        backupName,
         flstRaw,
         flstParsed,
         fileSizes: sizes,
@@ -887,6 +1072,25 @@
         });
       }
 
+      // Ask before anything on the pedal is overwritten
+      if (!expectedTargetKey && identity && TARGETS[identity.key]) {
+        const wrong = plan.filter(p => !isAlreadyCompatible(p.bytes, p.group, p.id, identity.key, describeZd2Compatibility(p.bytes)));
+        if (wrong.length) {
+          const list = wrong.map(p => `${p.fileName} (built for ${describeZd2Compatibility(p.bytes).summary})`).join("\n");
+          if (!confirmFn(`Not marked as compatible with ${identity.label}:\n${list}\n\nCross-Load can adapt it. Install anyway?`)) {
+            throw new Error("Install cancelled. Nothing was written.");
+          }
+        }
+      }
+      const overwrites = plan.filter(p => p.replaced);
+      if (overwrites.length) {
+        const list = overwrites.map(p => p.fileName).join("\n");
+        if (!confirmFn(`Already on the pedal:\n${list}\n\nReplace? The current file will be lost unless you have downloaded a copy.`)) {
+          throw new Error("Install cancelled. Nothing was written.");
+        }
+      }
+      const backupName = backupFlstOnce(live.raw, identity, opts.backupFn);
+
       // Upload each .ZD2 (and companion .ZIC / .ZIR when present)
       const totalFiles = plan.length;
       for (let i = 0; i < totalFiles; i++) {
@@ -932,6 +1136,7 @@
         identity,
         portName: client.input.name,
         installed: plan,
+        backupName,
         flstRaw: updatedFlstBytes,
         flstParsed: workingFlst,
         fileSizes: sizes,
@@ -974,6 +1179,19 @@
     loadCachedFlst,
     ZoomMidiClient,
     connectPedal,
+    TARGETS,
+    describeZd2Compatibility,
+    isAlreadyCompatible,
+    findBytes,
+    writePaddedAscii,
+    parseFlstIds,
+    USED_IDS_KEY,
+    loadSavedIds,
+    persistSavedIds,
+    escapeHtml,
+    checkDisplayName,
+    clickOnKey,
+    rememberFlst,
     assertPedalFileName,
     readLiveFlst,
     writeFlstVerified,

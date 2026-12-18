@@ -8,6 +8,8 @@ Example:
     python3 pedalize_zd2.py RACKCOMP.ZD2 --list
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -87,7 +89,7 @@ def patch_prm_json(data: bytearray, tag: bytes, target_index: int) -> None:
         return
     size = struct.unpack_from("<I", data, idx + 4)[0]
     chunk = data[idx + 8 : idx + 8 + size]
-    text = chunk.decode("utf-8", errors="replace")
+    text = chunk.decode("latin-1")  # one character per byte, so non-ASCII text survives unchanged
 
     matches = list(re.finditer(r'"pedal"\s*:\s*(true|false)', text))
     if target_index >= len(matches):
@@ -106,12 +108,31 @@ def patch_prm_json(data: bytearray, tag: bytes, target_index: int) -> None:
             replacement = want
         parts[m.start(1) : m.end(1)] = list(replacement)
 
-    encoded = "".join(parts).encode("utf-8")
+    encoded = "".join(parts).encode("latin-1")
     if len(encoded) == size:
         data[idx + 8 : idx + 8 + size] = encoded
     else:
         struct.pack_into("<I", data, idx + 4, len(encoded))
         data[idx + 8 : idx + 8 + size] = encoded
+
+
+def check_display_name(name: str) -> str:
+    if not re.fullmatch(r"[\x20-\x7e]{1,10}", name) or not name.strip():
+        raise ValueError(f"Display name must be 1-10 plain ASCII characters (got '{name}')")
+    return name
+
+
+def drop_own_entry(flst_ids: dict[int, str], output_path: str) -> dict[int, str]:
+    """Ignore the entry this output replaces, as the web app does."""
+    own = os.path.basename(output_path).upper()
+    return {eid: name for eid, name in flst_ids.items() if name.upper() != own}
+
+
+def suggest_filename(input_path: str, slot: int) -> str:
+    """PDL_ + source stem + ELF slot number, so each parameter of an effect gets its own file."""
+    stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(input_path))[0])
+    n = str(slot)
+    return f"PDL_{stem[:4 - len(n)]}{n}".upper() + ".ZD2"
 
 
 def pedalize_zd2(
@@ -128,6 +149,8 @@ def pedalize_zd2(
         raise ValueError(f"Effect ID must be in PEDAL group 0x0b (got 0x{new_id:08x})")
     if ((new_id >> 16) & 0xFF) != 0:
         raise ValueError(f"Byte 2 of effect ID should be 0x00 for G1X FOUR visibility (got 0x{new_id:08x})")
+
+    check_display_name(display_name)
 
     param_names = parse_prme_names(raw)
     table_off, elf_names = find_elf_param_table(raw, param_names)
@@ -147,7 +170,7 @@ def pedalize_zd2(
         out[0x0C:0x20] = G1X_HEADER_FLAGS
 
     # 2. Header group (0x5F), ID (0x60..0x63), 11-byte name (0x64..0x6E), 11-byte group label (0x6F..0x79)
-    orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
+    orig_name = raw[0x64:0x6F].split(b"\x00")[0]
     out[0x5F] = PEDAL_GROUP
     struct.pack_into("<I", out, 0x60, new_id)
     out[0x64:0x6F] = display_name.encode("ascii")[:10].ljust(11, b"\x00")
@@ -181,7 +204,7 @@ def pedalize_zd2(
     # 5. Update 12-byte in-ELF LCD display name (precedes 0xFFFFFFFF sentinel) if present
     elf_start = out.find(b"\x7fELF")
     if elf_start != -1 and orig_name:
-        needle = orig_name.encode("ascii").ljust(12, b"\x00") + b"\xff\xff\xff\xff"
+        needle = orig_name.ljust(12, b"\x00") + b"\xff\xff\xff\xff"
         name_hit = out.find(needle, elf_start)
         if name_hit != -1:
             out[name_hit : name_hit + 12] = display_name.encode("ascii")[:11].ljust(12, b"\x00")
@@ -277,8 +300,6 @@ def main() -> None:
     orig_name = raw[0x64:0x6F].split(b"\x00")[0].decode("ascii", errors="replace")
     orig_id = struct.unpack_from("<I", raw, 0x60)[0]
     sug_name = f"PDL {orig_name}"[:10].strip()
-    stem = re.sub(r"[^A-Za-z0-9_]", "", os.path.splitext(os.path.basename(args.input))[0])
-    sug_out = f"PDL_{stem}"[:8].upper() + ".ZD2"
 
     param_name = args.param
     max_val = args.max_val
@@ -308,6 +329,8 @@ def main() -> None:
                 print(f"  Invalid choice '{choice}'. Enter 1-{len(rows)} or a parameter name.")
 
             param_name, native_max, _, _ = rows[picked_idx]
+            sug_out = suggest_filename(args.input, picked_idx + 1)
+            flst_ids = drop_own_entry(flst_ids, output_path or sug_out)
             sug_id = suggest_effect_id(orig_id, param_name, set(flst_ids))
 
             if max_val is None:
@@ -351,12 +374,16 @@ def main() -> None:
         except (KeyboardInterrupt, EOFError):
             sys.exit("\nCancelled.")
     else:
-        display_name = display_name or sug_name
+        display_name = (display_name or sug_name).strip()
+        slot = next((i for i, n in enumerate(elf_names) if _norm_name(n) == _norm_name(param_name)), None)
+        if slot is None:
+            raise ValueError(f"Parameter '{param_name}' not found. Available: {', '.join(elf_names)}")
+        output_path = output_path or suggest_filename(args.input, slot + 1)
+        flst_ids = drop_own_entry(flst_ids, output_path)
         if new_id is None:
             new_id = suggest_effect_id(orig_id, param_name, set(flst_ids))
         elif new_id in flst_ids:
             sys.exit(f"Error: Effect ID 0x{new_id:08x} collides with {flst_ids[new_id]} in {args.flst} (omit --id to auto-pick a free ID)")
-        output_path = output_path or sug_out
 
     patched = pedalize_zd2(
         raw,
@@ -375,4 +402,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, struct.error) as exc:
+        sys.exit(f"Error: {exc}")
