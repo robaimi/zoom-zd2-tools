@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add Expression-Pedal Control to Any Zoom .ZD2</title>
+<meta name="description" content="Turn any Zoom .ZD2 effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed. Runs locally in your browser.">
+<style>
+  :root {
+    --bg: #111317;
+    --card: #1a1d24;
+    --surface: #12151b;
+    --border: #2c313c;
+    --text: #e8ecf2;
+    --muted: #9aa3b2;
+    --accent: #4f9cf9;
+    --accent-hover: #6cb0ff;
+    --btn-text: #0b0e14;
+    --ok: #38c172;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --surface: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --btn-text: #ffffff;
+      --ok: #1a7f37;
+      --warn: #9a6700;
+      --err: #cf222e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 2rem 1rem 4rem;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .nav {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .nav a {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.4rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-decoration: none;
+    background: var(--card);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .nav a:hover { border-color: var(--accent); color: var(--text); }
+  .nav a.active {
+    background: rgba(79, 156, 249, 0.14);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  h1 { margin: 0 0 0.25rem; font-size: 1.55rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 1.75rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop:hover, .drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+  }
+  .drop strong { color: var(--accent); }
+  .drop input { display: none; }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+  .meta b { color: var(--text); }
+  label.field {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  input[type="text"], input[type="number"], select {
+    width: 100%;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+    font-family: var(--mono);
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.3rem;
+    line-height: 1.4;
+  }
+  .param-list {
+    display: grid;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+  }
+  .param-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.88rem;
+  }
+  .param-row:hover { border-color: var(--accent); }
+  .param-row input { accent-color: var(--accent); }
+  .param-name { font-weight: 600; color: var(--text); min-width: 88px; }
+  .param-info { color: var(--muted); font-size: 0.82rem; }
+  .badge {
+    margin-left: auto;
+    font-size: 0.72rem;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    background: rgba(56, 193, 114, 0.16);
+    color: var(--ok);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+    cursor: pointer;
+  }
+  details.adv {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    margin-bottom: 1rem;
+    background: var(--surface);
+  }
+  details.adv summary {
+    cursor: pointer;
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    user-select: none;
+  }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary::before {
+    content: "\25B8";
+    display: inline-block;
+    transition: transform 0.15s;
+    color: var(--muted);
+  }
+  details.adv[open] summary::before { transform: rotate(90deg); }
+  details.adv summary .adv-badge {
+    margin-left: auto;
+    font-size: 0.78rem;
+  }
+  details.adv .adv-body {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .flst-drop {
+    margin-top: 0.65rem;
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .flst-drop:hover, .flst-drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+    color: var(--text);
+  }
+  .flst-drop strong { color: var(--accent); }
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  @media (max-width: 560px) { .btn-row { grid-template-columns: 1fr; } }
+  button.primary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--btn-text);
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button.secondary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  button.secondary:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .progress {
+    height: 6px;
+    background: var(--surface);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.75rem;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.1s;
+  }
+  .status {
+    margin-top: 0.75rem;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+    white-space: pre-wrap;
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .note {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .note strong { color: var(--text); }
+  .note a { color: var(--accent); text-decoration: none; }
+  .note a:hover { text-decoration: underline; }
+  .drop:focus-visible, .flst-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <a href="pedalize.html" class="active">Pedalize Effect</a>
+    <a href="port.html">Cross-Load Effect</a>
+    <a href="loader.html">Effect Loader / Downloader</a>
+  </nav>
+
+  <h1>Add Expression-Pedal Control to Any Zoom .ZD2</h1>
+  <p class="sub">Turn any Zoom <code>.ZD2</code> effect into a PEDAL-category effect so your expression pedal sweeps one of its parameters—no extra patch slot needed. Verified on G1X FOUR (likely works on other expression-equipped <code>.ZD2</code> pedals). Runs locally in your browser; nothing is uploaded.</p>
+
+  <div class="card">
+    <div id="drop" class="drop">
+      <input id="fileInput" type="file" accept=".zd2,.ZD2">
+      <div>Drop a <strong>.ZD2</strong> file here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:0.3rem;">Bring your own effect file (e.g. <code>RACKCOMP.ZD2</code>) dumped from hardware you own.</div>
+    </div>
+    <div id="loadError" class="status err hidden"></div>
+  </div>
+
+  <div id="editor" class="card hidden">
+    <div id="meta" class="meta"></div>
+
+    <label class="field">Parameter to bind to expression pedal</label>
+    <div id="paramList" class="param-list"></div>
+    <div class="hint" style="margin-top:-0.65rem;margin-bottom:1rem;">Choose one parameter — the G1X FOUR firmware only sweeps a single parameter per effect, linearly from 0 to its maximum.</div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="displayName">New Display Name (max 10 ASCII)</label>
+        <input id="displayName" type="text" maxlength="10">
+        <div class="hint">Shown on the pedal LCD under the PEDAL category.</div>
+      </div>
+      <div>
+        <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+        <input id="outFile" type="text" maxlength="16">
+        <div class="hint">Short uppercase <code>8.3</code> name (e.g. <code>PDL_RCMP.ZD2</code>).</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <label class="field" for="maxVal">Max Value (Toe-Down Ceiling)</label>
+      <input id="maxVal" type="number" min="1" step="1">
+      <div id="maxHint" class="hint">Lowering caps both the toe-down sweep and the knob maximum.</div>
+    </div>
+
+    <label class="check">
+      <input id="forceFlags" type="checkbox" checked>
+      Set G1X FOUR header flags (<code>0x0C..0x1F</code>) so the effect is visible on G1X FOUR (uncheck for other pedals)
+    </label>
+
+    <details id="idDetails" class="adv">
+      <summary>
+        <span>Effect ID (for saving offline): <b id="idSummaryVal" style="color:var(--text);">—</b></span>
+        <span id="idSummaryBadge" class="adv-badge">auto-checked on Install</span>
+      </summary>
+      <div class="adv-body">
+        <label class="field" for="newId">Effect ID (auto-generated)</label>
+        <input id="newId" type="text" maxlength="10">
+        <div id="idHint" class="hint">Auto-picked from a safe custom range (<code>0x0b001000</code>–<code>0x0b007fff</code>). Checked and auto-renumbered on Install to Pedal; only needed when saving a file for offline install.</div>
+        <div id="flstDrop" class="flst-drop">
+          <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
+          Optional (offline save): drop a destination <code>FLST_SEQ.ZT2</code> here, or <strong>click to choose</strong>
+        </div>
+        <div style="margin-top:0.45rem;display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+          <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+          <button id="clearFlstBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear FLST</button>
+          <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
+        </div>
+      </div>
+    </details>
+
+    <div class="btn-row">
+      <button id="patchBtn" class="primary" title="Save a new PEDAL-category .ZD2 copy with the selected parameter bound to your expression pedal">Download Patched .ZD2</button>
+      <button id="installPedalBtn" class="secondary" title="Patch a PEDAL-category copy, verify connected pedal model, flash space, and live FLST_SEQ.ZT2 IDs, and install directly over USB WebMIDI">Install to Pedal</button>
+    </div>
+    <div id="installProgress" class="progress hidden"><div id="installProgressBar" class="progress-bar"></div></div>
+    <div id="patchStatus" class="status hidden"></div>
+  </div>
+
+  <div class="card note">
+    <strong>Pedal behavior &amp; limits:</strong> Patched effects are placed in the <strong>PEDAL</strong> category (<code>0x0b</code>), which the G1X FOUR firmware requires for expression-pedal routing. Firmware limits you to <strong>one PEDAL-category effect per patch</strong> and <strong>one expression-controlled parameter per effect</strong> (audio sweeps smoothly, though the LCD knob won't animate). If an Effect ID ever collides with an existing effect in <code>FLST_SEQ.ZT2</code>, categories on the pedal will show only <em>"Missing effect / Not found"</em> and <em>"Bypass"</em>—simply uninstall that <code>.ZD2</code> and power-cycle the pedal to restore everything.<br><br>
+    <strong>Hardware test status:</strong> Verified on a real Zoom G1X FOUR with <code>RACKCOMP.ZD2</code> (<code>VOL</code>, slot 4) and <code>LOWPASSF.ZD2</code> (<code>FREQ</code> in slot 1 and <code>BAL</code> in slot 4). Other X-series pedals haven't been hardware-tested yet—always keep a backup of your pedal before installing.<br><br>
+    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (binary inspection and code) and <strong>Claude</strong> (code review, fixes and tests), human hardware-tested on a Zoom G1X FOUR. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a> and <a href="https://github.com/Comet-Flower-Labs/comet-flower-updater/blob/master/FORMAT.md" target="_blank" rel="noopener">Comet Flower Labs' FORMAT.md</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
+  </div>
+</div>
+
+<script src="zoom_midi.js?v=20261218j"></script>
+<script>
+const {
+  crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
+  USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
+  checkDisplayName, clickOnKey, checkZd2,
+} = ZoomMidi;
+
+const G1X_HEADER_FLAGS = new Uint8Array([
+  0x07,0x00,0x00,0x00, 0x01,0x00,0x01,0x00,
+  0x00,0x00,0x00,0x00, 0x80,0x00,0x00,0x00,
+  0x00,0x00,0x00,0x00
+]);
+
+const enc = new TextEncoder();
+
+function normName(s) {
+  return s.replace(/\s+/g, "").toLowerCase();
+}
+
+function parsePrmeNames(bytes) {
+  const idx = findBytes(bytes, enc.encode("PRME"));
+  if (idx === -1) throw new Error("PRME chunk not found in this file.");
+  const size = readU32(bytes, idx + 4);
+  const raw = readCString(bytes, idx + 8, size);
+  const cleaned = raw.replace(/,\s*([}\]])/g, "$1");
+  const parsed = JSON.parse(cleaned);
+  const names = (parsed.Parameters || []).map(p => p.name || "");
+  if (!names.length) throw new Error("No parameters found in PRME metadata.");
+  return names;
+}
+
+function findElfParamTable(bytes, paramNames) {
+  const elfStart = findBytes(bytes, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
+  if (elfStart === -1) throw new Error("Embedded ELF binary not found.");
+  const expectedSet = new Set(paramNames.map(normName));
+  const firstNorm = normName(paramNames[0]);
+  const nParams = paramNames.length;
+
+  function checkAt(hit) {
+    if (hit + 56 * nParams > bytes.length) return null;
+    const elfNames = [];
+    const seen = new Set();
+    for (let i = 0; i < nParams; i++) {
+      const nm = readCString(bytes, hit + i * 56, 12);
+      const nn = normName(nm);
+      if (!expectedSet.has(nn) || seen.has(nn)) return null;
+      seen.add(nn);
+      elfNames.push(nm);
+    }
+    return seen.size === nParams ? elfNames : null;
+  }
+
+  for (const anchor of [paramNames[0], paramNames[0].toUpperCase(), paramNames[0].toLowerCase()]) {
+    const key = new Uint8Array([...enc.encode(anchor), 0]);
+    let pos = elfStart;
+    while (true) {
+      const hit = findBytes(bytes, key, pos);
+      if (hit === -1) break;
+      const elfNames = checkAt(hit);
+      if (elfNames) return { elfStart, tableOff: hit, elfNames };
+      pos = hit + 1;
+    }
+  }
+
+  for (let hit = elfStart; hit <= bytes.length - 56 * nParams; hit += 4) {
+    if (normName(readCString(bytes, hit, 12)) !== firstNorm) continue;
+    const elfNames = checkAt(hit);
+    if (elfNames) return { elfStart, tableOff: hit, elfNames };
+  }
+
+  throw new Error("Could not locate 56-byte ELF parameter table.");
+}
+
+function patchPrmJson(bytes, tag, targetIdx) {
+  const idx = findBytes(bytes, enc.encode(tag));
+  if (idx === -1) return bytes;
+  const size = readU32(bytes, idx + 4);
+  // One character per byte, so non-ASCII text in the chunk survives unchanged.
+  const text = Array.from(bytes.subarray(idx + 8, idx + 8 + size), b => String.fromCharCode(b)).join("");
+  const re = /"pedal"\s*:\s*(true|false)/g;
+  const matches = [];
+  let m;
+  while ((m = re.exec(text)) !== null) matches.push(m);
+  if (targetIdx >= matches.length) return bytes;
+
+  let outText = text;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const match = matches[i];
+    const valStart = match.index + match[0].length - match[1].length;
+    const spanLen = match[1].length;
+    const want = (i === targetIdx) ? "true" : "false";
+    const repl = want.length <= spanLen ? want.padEnd(spanLen, " ") : want;
+    outText = outText.slice(0, valStart) + repl + outText.slice(valStart + spanLen);
+  }
+
+  const encoded = Uint8Array.from(outText, c => c.charCodeAt(0));
+  if (encoded.length === size) {
+    bytes.set(encoded, idx + 8);
+    return bytes;
+  }
+  const resized = new Uint8Array(bytes.length - size + encoded.length);
+  resized.set(bytes.subarray(0, idx + 8), 0);
+  writeU32(resized, idx + 4, encoded.length);
+  resized.set(encoded, idx + 8);
+  resized.set(bytes.subarray(idx + 8 + size), idx + 8 + encoded.length);
+  return resized;
+}
+
+// Same rule as suggest_filename() in pedalize_zd2.py: the slot number keeps each parameter's file separate.
+function suggestFileName(fileName, slot) {
+  const stem = fileName.replace(/\.zd2$/i, "").replace(/[^A-Za-z0-9_]/g, "");
+  const n = String(slot);
+  return ("PDL_" + stem.slice(0, 4 - n.length) + n).toUpperCase() + ".ZD2";
+}
+
+function suggestEffectId(origId, paramName, usedIds, group = 0x0B) {
+  const base = (((group & 0xFF) << 24) | 0x00001000) >>> 0;
+  const seed = enc.encode(`${origId.toString(16).padStart(8, "0")}:${normName(paramName)}`);
+  let slot = (crc32(seed, 0, seed.length) >>> 0) % 0x7000;
+  let cand = (base + slot) >>> 0;
+  if (usedIds && usedIds.size) {
+    for (let k = 0; k < 0x7000; k++) {
+      if (!usedIds.has(cand)) return cand;
+      slot = (slot + 1) % 0x7000;
+      cand = (base + slot) >>> 0;
+    }
+  }
+  return cand;
+}
+
+let loaded = null;
+let flstIds = new Map();
+let flstSourceLabel = "";
+let savedIds = loadSavedIds();
+let userEditedId = false;
+let userEditedFile = false;
+
+function currentPairKey() {
+  if (!loaded) return "";
+  const picked = document.querySelector('input[name="targetParam"]:checked');
+  const idx = picked ? parseInt(picked.value, 10) : 0;
+  return `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[idx] || "")}`;
+}
+
+function buildBlockedIds(pairKey) {
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const blocked = new Set();
+  for (const [id, owner] of flstIds.entries()) {
+    if (!outUpper || owner.toUpperCase() !== outUpper) blocked.add(id);
+  }
+  for (const [id, info] of savedIds.entries()) {
+    if (!pairKey || info.key !== pairKey) blocked.add(id);
+  }
+  return blocked;
+}
+
+function updateFlstCheckStatus() {
+  const st = document.getElementById("flstStatus");
+  const clearBtn = document.getElementById("clearHistoryBtn");
+  const clearFlstBtn = document.getElementById("clearFlstBtn");
+  const sumVal = document.getElementById("idSummaryVal");
+  const sumBadge = document.getElementById("idSummaryBadge");
+  if (savedIds.size) {
+    clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
+    clearBtn.classList.remove("hidden");
+  } else {
+    clearBtn.classList.add("hidden");
+  }
+  clearFlstBtn.classList.toggle("hidden", flstIds.size === 0);
+
+  const rawText = document.getElementById("newId").value.trim();
+  sumVal.textContent = rawText || "—";
+  const idVal = parseInt(rawText, 16) >>> 0;
+  if (Number.isNaN(idVal)) {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+    return;
+  }
+  const pairKey = currentPairKey();
+  const srcLabel = flstSourceLabel || "FLST_SEQ.ZT2";
+
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const flstOwner = flstIds.get(idVal);
+  if (flstOwner && outUpper && flstOwner.toUpperCase() === outUpper) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Already on ${srcLabel} (${flstOwner} — Install will replace it)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ On ${srcLabel} (will replace)`;
+  } else if (flstOwner) {
+    st.style.color = "var(--err)";
+    st.textContent = `⚠ Collides with ${flstOwner} in ${srcLabel}`;
+    sumBadge.style.color = "var(--err)";
+    sumBadge.textContent = `⚠ Collides in ${srcLabel}`;
+  } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
+    st.style.color = "var(--warn)";
+    st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+    sumBadge.style.color = "var(--warn)";
+    sumBadge.textContent = "⚠ Used before";
+  } else if (flstIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Free in ${srcLabel} (${flstIds.size} IDs checked)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ Free in ${srcLabel}`;
+  } else if (savedIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+  } else {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+  }
+}
+
+function resuggestIdIfAuto() {
+  if (loaded && !userEditedId) {
+    const picked = document.querySelector('input[name="targetParam"]:checked');
+    const idx = picked ? parseInt(picked.value, 10) : 0;
+    const sug = suggestEffectId(loaded.origId, loaded.elfNames[idx], buildBlockedIds(currentPairKey()));
+    document.getElementById("newId").value = "0x" + sug.toString(16).padStart(8, "0");
+  }
+}
+
+document.getElementById("newId").addEventListener("input", () => {
+  userEditedId = true;
+  updateFlstCheckStatus();
+});
+
+document.getElementById("outFile").addEventListener("input", () => {
+  userEditedFile = true;
+  resuggestIdIfAuto();
+  updateFlstCheckStatus();
+});
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+  savedIds = new Map();
+  try { localStorage.removeItem(USED_IDS_KEY); } catch {}
+  resuggestIdIfAuto();
+  updateFlstCheckStatus();
+});
+
+document.getElementById("clearFlstBtn").addEventListener("click", () => {
+  flstIds = new Map();
+  flstSourceLabel = "";
+  document.getElementById("flstInput").value = "";
+  userEditedId = false;
+  resuggestIdIfAuto();
+  updateFlstCheckStatus();
+});
+
+function loadFlstFile(f) {
+  if (!f) return;
+  f.arrayBuffer().then(buf => {
+    flstIds = parseFlstIds(new Uint8Array(buf));
+    flstSourceLabel = f.name || "FLST_SEQ.ZT2";
+    userEditedId = false;
+    resuggestIdIfAuto();
+    updateFlstCheckStatus();
+  });
+}
+
+const flstDrop = document.getElementById("flstDrop");
+const flstInput = document.getElementById("flstInput");
+flstDrop.addEventListener("click", () => flstInput.click());
+clickOnKey(flstDrop);
+flstInput.addEventListener("change", e => loadFlstFile(e.target.files[0]));
+["dragenter", "dragover"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.remove("drag"); })
+);
+flstDrop.addEventListener("drop", e => {
+  const arr = Array.from(e.dataTransfer.files || []);
+  const f = arr.find(x => /\.zt2$/i.test(x.name)) || arr[0];
+  loadFlstFile(f);
+});
+
+function handleFile(file) {
+  file.arrayBuffer().then(buf => handleBytes(new Uint8Array(buf), file.name));
+}
+
+function handleBytes(raw, fileName) {
+  const errEl = document.getElementById("loadError");
+  const edEl = document.getElementById("editor");
+  const stEl = document.getElementById("patchStatus");
+  errEl.classList.add("hidden");
+  stEl.classList.add("hidden");
+
+  try {
+      if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") {
+        throw new Error("Not a valid .ZD2 (ZDLF) file.");
+      }
+      const checksum = checkZd2(raw, fileName);
+      const origId = readU32(raw, 0x60);
+      const origName = readCString(raw, 0x64, 11);
+      const origGroup = readCString(raw, 0x6F, 11);
+      const paramNames = parsePrmeNames(raw);
+      const { elfStart, tableOff, elfNames } = findElfParamTable(raw, paramNames);
+
+      loaded = { raw, fileName, origId, origName, origGroup, paramNames, elfNames, elfStart, tableOff, checksum };
+      userEditedId = false;
+      userEditedFile = false;
+
+      document.getElementById("meta").innerHTML =
+        `<span>File: <b>${escapeHtml(fileName)}</b></span>` +
+        `<span>Size: <b>${raw.length} B</b></span>` +
+        `<span>Name: <b>${escapeHtml(origName)}</b></span>` +
+        `<span>Group: <b>${escapeHtml(origGroup)}</b></span>` +
+        `<span>ID: <b>0x${origId.toString(16).padStart(8, "0")}</b></span>` +
+        (checksum === "known" ? `<span>Checksum: <b>Known Zoom file</b> (doesn't match; the new file gets a valid one)</span>` : "");
+
+      const listEl = document.getElementById("paramList");
+      listEl.innerHTML = "";
+      let defaultPick = elfNames.findIndex(n => n.toUpperCase() === "VOL");
+      if (defaultPick === -1) defaultPick = 0;
+
+      const maxInput = document.getElementById("maxVal");
+      const maxHint = document.getElementById("maxHint");
+      function syncForParam(idx) {
+        const recOff = tableOff + idx * 56;
+        const nativeMax = readU32(raw, recOff + 12);
+        maxInput.min = "1";
+        maxInput.max = String(nativeMax);
+        maxInput.value = String(nativeMax);
+        maxHint.textContent = `Native max for ${elfNames[idx]}: ${nativeMax}. Lowering caps both toe-down sweep and knob max.`;
+        if (!userEditedFile) document.getElementById("outFile").value = suggestFileName(fileName, idx + 1);
+        if (!userEditedId) {
+          const pk = `${origId.toString(16).padStart(8, "0")}:${normName(elfNames[idx])}`;
+          const sugId = suggestEffectId(origId, elfNames[idx], buildBlockedIds(pk));
+          document.getElementById("newId").value = "0x" + sugId.toString(16).padStart(8, "0");
+        }
+        updateFlstCheckStatus();
+      }
+
+      elfNames.forEach((name, i) => {
+        const recOff = tableOff + i * 56;
+        const maxVal = readU32(raw, recOff + 12);
+        const defVal = readU32(raw, recOff + 16);
+        const flags = raw[recOff + 0x30];
+        const row = document.createElement("label");
+        row.className = "param-row";
+        row.innerHTML =
+          `<input type="radio" name="targetParam" value="${i}" ${i === defaultPick ? "checked" : ""}>` +
+          `<span class="param-name">${escapeHtml(name)}</span>` +
+          `<span class="param-info">slot ${i + 1} · 0–${maxVal} · def ${defVal} · flags 0x${flags.toString(16).padStart(2, "0")}</span>` +
+          ((flags & 0x40) ? `<span class="badge">PEDAL</span>` : "");
+        row.querySelector("input").addEventListener("change", () => syncForParam(i));
+        listEl.appendChild(row);
+      });
+      syncForParam(defaultPick);
+
+      const sugName = `PDL ${origName}`.slice(0, 10).trim();
+
+      document.getElementById("displayName").value = sugName;
+
+      edEl.classList.remove("hidden");
+  } catch (e) {
+    edEl.classList.add("hidden");
+    errEl.textContent = e.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function buildPatchedZd2() {
+  const picked = document.querySelector('input[name="targetParam"]:checked');
+  if (!picked) throw new Error("Select a parameter to bind.");
+  const targetIdx = parseInt(picked.value, 10);
+  const prmeIdx = loaded.paramNames.findIndex(n => normName(n) === normName(loaded.elfNames[targetIdx]));
+  const displayName = checkDisplayName(document.getElementById("displayName").value.trim());
+
+  const idText = document.getElementById("newId").value.trim();
+  const newId = parseInt(idText, 16) >>> 0;
+  if (Number.isNaN(newId) || (newId >>> 24) !== 0x0B) {
+    throw new Error("Effect ID must be in group 0x0b (e.g. 0x0b0001f0).");
+  }
+  if (((newId >>> 16) & 0xFF) !== 0) {
+    throw new Error("Byte 2 of Effect ID must be 0x00 for G1X FOUR visibility.");
+  }
+
+  const targetRecOff = loaded.tableOff + targetIdx * 56;
+  const nativeMax = readU32(loaded.raw, targetRecOff + 12);
+  const desiredMax = parseInt(document.getElementById("maxVal").value, 10);
+  if (Number.isNaN(desiredMax) || desiredMax < 1 || desiredMax > nativeMax) {
+    throw new Error(`Max Value must be between 1 and ${nativeMax} for ${loaded.elfNames[targetIdx]}.`);
+  }
+
+  const outFile = document.getElementById("outFile").value.trim() || "PDL_FX.ZD2";
+  let out = new Uint8Array(loaded.raw);
+
+  if (document.getElementById("forceFlags").checked) {
+    out.set(G1X_HEADER_FLAGS, 0x0C);
+  }
+
+  out[0x5F] = 0x0B;
+  writeU32(out, 0x60, newId);
+  writePaddedAscii(out, 0x64, 11, displayName);
+  writePaddedAscii(out, 0x6F, 11, "PEDAL");
+
+  const infoIdx = findBytes(out, enc.encode("INFO"));
+  if (infoIdx === -1) throw new Error("INFO chunk not found.");
+  const tagBytes = new Uint8Array(12);
+  enc.encode("PDLPEDAL").forEach((b, i) => tagBytes[i] = b);
+  out.set(tagBytes, infoIdx + 12);
+
+  for (let i = 0; i < loaded.elfNames.length; i++) {
+    const recOff = loaded.tableOff + i * 56;
+    const flagOff = recOff + 0x30;
+    if (i === targetIdx) {
+      out[flagOff] |= 0x40;
+      if (desiredMax < nativeMax) {
+        writeU32(out, recOff + 12, desiredMax);
+        if (readU32(out, recOff + 16) > desiredMax) writeU32(out, recOff + 16, desiredMax);
+        if (readU32(out, recOff + 20) > desiredMax) writeU32(out, recOff + 20, desiredMax);
+      }
+    } else {
+      out[flagOff] &= ~0x40;
+    }
+  }
+
+  const needle = new Uint8Array(16);
+  for (let i = 0; i < Math.min(12, loaded.origName.length); i++) needle[i] = loaded.origName.charCodeAt(i) & 0x7F;
+  needle.fill(0xFF, 12, 16);
+  const nameHit = findBytes(out, needle, loaded.elfStart);
+  if (nameHit !== -1) writePaddedAscii(out, nameHit, 12, displayName);
+
+  if (prmeIdx !== -1) {
+    out = patchPrmJson(out, "PRME", prmeIdx);
+    out = patchPrmJson(out, "PRMJ", prmeIdx);
+  }
+
+  const newCrc = (crc32(out, 12, out.length - 16) ^ 0xFFFFFFFF) >>> 0;
+  writeU32(out, 8, newCrc);
+  return { out, outFile, newId, targetIdx, nativeMax, desiredMax, newCrc };
+}
+
+document.getElementById("patchBtn").addEventListener("click", () => {
+  const stEl = document.getElementById("patchStatus");
+  if (!loaded) return;
+  try {
+    const { out, outFile, newId, targetIdx, nativeMax, desiredMax, newCrc } = buildPatchedZd2();
+
+    const blob = new Blob([out], { type: "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = outFile;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+
+    const pairKey = `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[targetIdx])}`;
+    savedIds.set(newId, { file: outFile, key: pairKey });
+    persistSavedIds(savedIds);
+    updateFlstCheckStatus();
+
+    const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
+    stEl.className = "status ok";
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B) · id=0x${newId.toString(16).padStart(8, "0")} · pedal=${loaded.elfNames[targetIdx]}${maxNote} · crc=0x${newCrc.toString(16).padStart(8, "0")}`;
+    stEl.classList.remove("hidden");
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+    stEl.classList.remove("hidden");
+  }
+});
+
+const installPedalBtn = document.getElementById("installPedalBtn");
+if (!navigator.requestMIDIAccess) {
+  installPedalBtn.disabled = true;
+  installPedalBtn.title = "Direct USB WebMIDI install requires Chrome, Edge, or Opera.";
+}
+
+let installing = false;
+installPedalBtn.addEventListener("click", async () => {
+  const stEl = document.getElementById("patchStatus");
+  const progEl = document.getElementById("installProgress");
+  const barEl = document.getElementById("installProgressBar");
+  if (!loaded || installing) return;
+  installing = true;
+  installPedalBtn.disabled = true;
+  document.getElementById("patchBtn").disabled = true;
+  progEl.classList.remove("hidden");
+  barEl.style.width = "5%";
+  stEl.className = "status";
+  stEl.textContent = "Preparing patched .ZD2...";
+  stEl.classList.remove("hidden");
+
+  try {
+    const { out, outFile, targetIdx, nativeMax, desiredMax } = buildPatchedZd2();
+    const expectG1x = document.getElementById("forceFlags").checked ? "g1xfour" : null;
+    const res = await ZoomMidi.installEffectsToPedal(
+      [{ fileName: outFile, bytes: out }],
+      {
+        expectedTargetKey: expectG1x,
+        autoRenumber: true,
+        verifyReadback: true,
+        onStatus: (msg) => { stEl.textContent = msg; },
+        onProgress: (pct) => { barEl.style.width = pct + "%"; },
+      }
+    );
+    const done = res.installed[0];
+    flstIds = new Map(ZoomMidi.flstEntries(res.flstParsed).map(e => [e.id >>> 0, e.effect]));
+    flstSourceLabel = res.identity ? res.identity.label : "connected pedal";
+    if (done.renumberedFrom !== null) {
+      document.getElementById("newId").value = ZoomMidi.hexId(done.id);
+    }
+    const pairKey = `${loaded.origId.toString(16).padStart(8, "0")}:${normName(loaded.elfNames[targetIdx])}`;
+    savedIds.set(done.id, { file: done.fileName, key: pairKey });
+    persistSavedIds(savedIds);
+    updateFlstCheckStatus();
+
+    const pedalLabel = res.identity ? `${res.identity.label}${res.identity.fw ? " (FW " + res.identity.fw + ")" : ""}` : res.portName;
+    const maxNote = desiredMax < nativeMax ? ` · max=${desiredMax}` : "";
+    const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
+    const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const bkNote = res.backupName ? ` · index backup: ${res.backupName}` : "";
+    const verb = done.replaced ? "Replaced" : "Installed";
+    stEl.className = "status ok";
+    stEl.textContent = `✓ ${verb} ${done.fileName} on ${pedalLabel} · id=${ZoomMidi.hexId(done.id)}${renumNote} · pedal=${loaded.elfNames[targetIdx]}${maxNote}${duNote}${bkNote}.`;
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+  } finally {
+    setTimeout(() => progEl.classList.add("hidden"), 500);
+    installing = false;
+    installPedalBtn.disabled = !navigator.requestMIDIAccess;
+    document.getElementById("patchBtn").disabled = false;
+  }
+});
+
+function pickZd2File(fileList) {
+  const arr = Array.from(fileList || []);
+  const zd2s = arr.filter(f => /\.zd2$/i.test(f.name));
+  if (zd2s.length > 1) {
+    const ok = confirm(`You dropped ${zd2s.length} .ZD2 files. Pedalize Effect edits one effect at a time — load ${zd2s[0].name}?`);
+    if (!ok) return null;
+  }
+  return zd2s[0] || arr[0] || null;
+}
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+clickOnKey(drop);
+fileInput.addEventListener("change", e => {
+  const f = pickZd2File(e.target.files);
+  if (f) handleFile(f);
+});
+["dragenter", "dragover"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
+);
+drop.addEventListener("drop", e => {
+  const f = pickZd2File(e.dataTransfer.files);
+  if (f) handleFile(f);
+});
+
+
+try {
+  const incoming = sessionStorage.getItem("zoom_zd2_incoming_file_v1");
+  if (incoming) {
+    sessionStorage.removeItem("zoom_zd2_incoming_file_v1");
+    const { fileName, bytesBase64 } = JSON.parse(incoming);
+    if (fileName && bytesBase64) handleBytes(base64ToBytes(bytesBase64), fileName);
+  }
+} catch {}
+</script>
+</body>
+</html>

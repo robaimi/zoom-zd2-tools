@@ -24,7 +24,7 @@ The code is AI-written, so check a project's policy before contributing any of i
 
 The CLIs need Python 3.9 or later and nothing else.
 
-1. **Pedalize Effect (`index.html`) & CLI (`pedalize_zd2.py`)** — Convert a `.ZD2` effect to the `PEDAL` category so the expression pedal sweeps one of its parameters (with optional toe-down ceiling). Download the patched file or install it directly to your pedal over USB.
+1. **Pedalize Effect (`pedalize.html`) & CLI (`pedalize_zd2.py`)** — Convert a `.ZD2` effect to the `PEDAL` category so the expression pedal sweeps one of its parameters (with optional toe-down ceiling). Download the patched file or install it directly to your pedal over USB.
    ```sh
    python3 pedalize_zd2.py RACKCOMP.ZD2
    python3 pedalize_zd2.py RACKCOMP.ZD2 --list

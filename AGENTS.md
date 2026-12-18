@@ -4,13 +4,14 @@ Technical context and invariants for AI coding assistants working on `zoom-zd2-t
 
 ## Repository Overview
 
-- `index.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI), with direct WebMIDI **Install to Pedal** via `zoom_midi.js` and a collapsible `Effect ID (for saving offline)` disclosure supporting explicit drag-and-drop `FLST_SEQ.ZT2` checks.
+- `pedalize.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI), with direct WebMIDI **Install to Pedal** via `zoom_midi.js` and a collapsible `Effect ID (for saving offline)` disclosure supporting explicit drag-and-drop `FLST_SEQ.ZT2` checks.
 - `port.html` / `port_zd2.py` — Cross-loader for porting `.ZD2` effects between compatible Zoom pedals including MS-50G+ / MS-60B+ / MS-70CDR+ (browser + stdlib-only Python CLI), with `Built for:` compatibility readout from `0x0C..0x1F`, MS+ `.ZIC` icon generation (`2,600 B` `ZBMP`), incompatible DSP / A1X `MDL_*` acoustic resonance warnings, collapsible offline `Effect ID` / `FLST_SEQ.ZT2` check (recognizing same-filename replacements), and direct WebMIDI **Install to Pedal**.
 - `zoom_midi.js` — Shared zero-dependency browser WebMIDI transport, MIDI Universal Device Inquiry model table (`F0 7E 7F 06 01 F7` -> `52 6E 00 <model> 00 <fw>`, including MS+ `0x23`/`0x26`/`0x27`), procedural `generateZic()` (`72×97` + `102×128` monochrome `ZBMP`), `FLST_SEQ.ZT2` parser/builder, `fileList()` size reader, and pre-flight verified `installEffectsToPedal()` batch installer with `.ZIC`/`.ZIR` support.
 - `loader.html` — Browser WebMIDI **Effect Loader / Downloader** (Chrome/Edge/Opera) for FOUR, n-series, and MS+ pedals: inspect installed effects + sortable sizes, manual `FLST_SEQ.ZT2` backup and restore, download (bundling `.ZIC`/`.ZIR` on MS+), **Pedalize →** handoff (hidden on MS+), uninstall (removing `.ZIC`/`.ZIR` on MS+), and confirmed multi-file `.ZD2` + `.ZIC`/`.ZIR` install queue.
+- `index.html` — Script-free redirect to `pedalize.html` (`<meta http-equiv="refresh">` plus a plain link), kept so existing links work and to become a landing page later.
 - **Theming:** All web pages respect OS dark/light mode via `@media (prefers-color-scheme: light)` CSS variables.
 - Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
-- **Parity invariant:** Each browser page (`index.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `zoom_midi.js`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
+- **Parity invariant:** Each browser page (`pedalize.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `zoom_midi.js`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
 
 ## Hardware-Verified Zoom G1X FOUR `.ZD2` Rules
 
@@ -33,8 +34,8 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - **Installed without a file:** The same MS-50G+ index marks `BPM_MDL.ZD2` (`0x07000ff0`) installed, but neither `fileList()` nor `fileCheck()` finds it. The reason is unknown. Do not treat a missing file alone as damage, and do not drop this entry.
 - **Auto-ID algorithm:** `suggest_effect_id` / `suggestEffectId` hashes `f"{orig_id:08x}:{norm_name(param)}"` with CRC32 into `0x<group>001000`–`0x<group>007fff` (28,672 slots; byte 2 = `0x00` for G1X FOUR visibility; below `0x8000`), linearly probing past any IDs in optional `FLST_SEQ.ZT2` or browser `localStorage` (`zoom_zd2_used_ids_v1`).
 - **Why hashing instead of bit-packing:** Across 1,300 stock `.ZD2` files from 8 Zoom devices (`A1FOUR`, `A1XFOUR`, `B3n`, `G1FOUR`, `G1XFOUR`, `G3Xn`, `G3n`, `G5n`), zero stock `0x0b` IDs fall in `0x0b001000`–`0x0b007fff`. However, 69 stock effects share `(group, lo16)` across different byte-2 planes (`0x00`, `0x40`, `0x80`, `0xa0`, `0xff`) and `lo16` reaches `0xfff0`, so bit-packing `(group, lo16, param)` into 15 bits collides.
-- **Hardware status of auto-ID range:** End-to-end browser download (`index.html`) -> `PDL_LOWP.ZD2` with an auto-generated `0x0b00xxxx` ID has been verified on a physical G1X FOUR.
-- **Shared `localStorage` key & FLST isolation:** `index.html` and `port.html` share `zoom_zd2_used_ids_v1` for downloaded ID history, but **must not** silently auto-load `sessionStorage`'s `zoom_zd2_flst_cache_v1` from `loader.html` (in cross-load workflows, the last pedal read in `loader.html` is often the source pedal, not the destination pedal).
+- **Hardware status of auto-ID range:** End-to-end browser download (`pedalize.html`) -> `PDL_LOWP.ZD2` with an auto-generated `0x0b00xxxx` ID has been verified on a physical G1X FOUR.
+- **Shared `localStorage` key & FLST isolation:** `pedalize.html` and `port.html` share `zoom_zd2_used_ids_v1` for downloaded ID history, but **must not** silently auto-load `sessionStorage`'s `zoom_zd2_flst_cache_v1` from `loader.html` (in cross-load workflows, the last pedal read in `loader.html` is often the source pedal, not the destination pedal).
 
 ## Known `.ZD2` Corpus Edge Cases (Do Not Regress)
 
@@ -61,6 +62,6 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 ## Testing & Repo Hygiene
 
 - Run `node --test tests/*.test.js` and `python3 -m unittest discover -s tests`. `tests/pedal_sim.js` models only the SysEx subset `zoom_midi.js` uses; passing is not hardware verification.
-- Verify `index.html` JS syntax and 0-byte parity against `pedalize_zd2.py` using Node or macOS JavaScriptCore (`/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`).
+- Verify `pedalize.html` JS syntax and 0-byte parity against `pedalize_zd2.py` using Node or macOS JavaScriptCore (`/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc`).
 - Never commit copyrighted Zoom binaries (`.ZD2`, `.ZT2`), backups, or `__pycache__/`.
 - Licensed under 0BSD (BSD Zero Clause). Code from this repo is not intended for submission to `mungewell/zoom-zt2` (respect its `ai.md`).

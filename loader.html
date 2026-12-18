@@ -259,7 +259,7 @@
 <body>
 <div class="wrap">
   <nav class="nav">
-    <a href="index.html">Pedalize Effect</a>
+    <a href="pedalize.html">Pedalize Effect</a>
     <a href="port.html">Cross-Load Effect</a>
     <a href="loader.html" class="active">Effect Loader / Downloader</a>
   </nav>
@@ -570,7 +570,7 @@ function renderEffectsTable() {
     if (hasFile) {
       tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
       const pBtn = tr.querySelector('[data-act="pedalize"]');
-      if (pBtn) pBtn.addEventListener("click", () => handoffFromPedal(r.effect, "index.html"));
+      if (pBtn) pBtn.addEventListener("click", () => handoffFromPedal(r.effect, "pedalize.html"));
     }
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
