@@ -183,6 +183,7 @@
 
   // Strict check for an index that will be written to a pedal as-is. parseFlstZt2() tolerates
   // damage (it stops at the first bad record), so it cannot decide this. Returns the parsed index.
+  // Shared Effect IDs are allowed here: a real MS-50G+ index has them. See flstSharedIds().
   function validateFlst(bytes) {
     const bad = (why) => { throw new Error(`Not a usable FLST_SEQ.ZT2: ${why}.`); };
     const tagAt = (off) => {
@@ -195,7 +196,7 @@
 
     const catName = (g) => GROUP_NAMES[g] || hexByte(g);
     const names = new Set();
-    const installedIds = new Map();
+    let installedCount = 0;
     let group = null; // open category
     let categories = 0;
     let off = 78;
@@ -218,10 +219,7 @@
         const upper = name.toUpperCase();
         if (names.has(upper)) bad(`${name} is listed twice`);
         names.add(upper);
-        if (bytes[off + 18]) {
-          if (installedIds.has(id)) bad(`${name} and ${installedIds.get(id)} share ID ${hexId(id)}`);
-          installedIds.set(id, name);
-        }
+        if (bytes[off + 18]) installedCount++;
       }
     }
     if (group !== null) bad(`category ${catName(group)} is not closed`);
@@ -229,7 +227,7 @@
     for (; off < bytes.length; off += 26) {
       if (tagAt(off)) bad("a category has no start");
     }
-    if (!installedIds.size) bad("it lists no installed effects");
+    if (!installedCount) bad("it lists no installed effects");
     return parseFlstZt2(bytes);
   }
 
@@ -261,6 +259,16 @@
     const out = new Uint8Array(totalLen);
     recs.forEach((r, i) => out.set(r, i * 26));
     return out;
+  }
+
+  // Installed effects that share an Effect ID, one line per ID.
+  function flstSharedIds(parsed) {
+    const byId = new Map();
+    for (const e of flstEntries(parsed)) {
+      if (e.installed) byId.set(e.id, [...(byId.get(e.id) || []), e.effect]);
+    }
+    return [...byId].filter(([, names]) => names.length > 1)
+      .map(([id, names]) => `${hexId(id)}: ${names.sort().join(", ")}`);
   }
 
   // Drop entries from a validated index. Every other record keeps its exact bytes; the end is zero-filled.
@@ -1049,7 +1057,7 @@
         .map(([n, e]) => `${e.effect}: ${hexId(before.get(n).id)} to ${hexId(e.id)}`);
       const unlisted = [...sizes.keys()].filter(n => n.endsWith(".ZD2") && !after.has(n));
 
-      const msg = [`Replace the effect index on ${pedalLabel} with ${fileName} (${installed.length} installed effects)?`];
+      const msg = [`Replace the effect index on ${pedalLabel} with ${fileName} (${installed.length} installed effects)?\nThis restores the index only, not effect files or patches.`];
       if (!knownKey) {
         msg.push(`WARNING: the connected pedal's model could not be confirmed.${fileKey ? ` This backup is from ${TARGET_LABELS[fileKey]}.` : ""} Continue only if the backup was saved from this pedal.`);
       } else if (!fileKey) {
@@ -1062,6 +1070,11 @@
         if (removed.length) msg.push(`Removed from the index (${removed.length}):\n${listNames(removed)}`);
         if (changed.length) msg.push(`Effect ID changed (${changed.length}):\n${listNames(changed)}`);
         if (!added.length && !removed.length && !changed.length) msg.push("The installed effects are the same as in the current index.");
+      }
+      const known = new Set(current ? flstSharedIds(current) : []);
+      const shared = flstSharedIds(backup).filter(s => !known.has(s));
+      if (shared.length) {
+        msg.push(`WARNING: effects in this backup share an Effect ID (${shared.length}):\n${listNames(shared)}\nShared IDs can stop effects from loading. Continue if the pedal worked normally when this backup was saved.`);
       }
       if (missing.length) {
         msg.push(`WARNING: not on the pedal, so left out of the restored index (${missing.length}):\n${listNames(missing, 40)}\nIf these should be on the pedal, cancel, reconnect it and try again.`);

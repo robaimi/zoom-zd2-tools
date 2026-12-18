@@ -186,7 +186,6 @@ test("an invalid backup is rejected before connecting", async () => {
     "bad filename": [edit(good, b => { b[at(1)] = 0x01; }), /unreadable entry/],
     "ID in wrong category": [edit(good, b => { b[at(1) + 22] = 7; }), /listed in FILTER/],
     "same file twice": [edit(good, b => b.copyWithin(at(2), at(1), at(2))), /listed twice/],
-    "shared ID": [edit(good, b => { b[at(2) + 19] = 0x10; }), /share ID 0x02000010/],
     "no effects": [makeIndex([]), /no categories/],
   };
   Object.defineProperty(globalThis, "navigator", {
@@ -210,6 +209,22 @@ test("cancelling a restore writes nothing and saves nothing", async () => {
     assert.equal(r.prompts.length, 1);
     assert.deepEqual([r.saved, p.writes], [[], []]);
     assert.deepEqual(p.files, before);
+  }
+});
+
+test("a shared Effect ID is accepted, with a warning unless the pedal already has it", async () => {
+  const dup = [["GLAMCOMP.ZD2", 0x01000060], ["LMT1176.ZD2", 0x01000060]];
+  const warning = /share an Effect ID \(1\):\n0x01000060: GLAMCOMP\.ZD2, LMT1176\.ZD2/;
+  const backup = makeIndex(dup);
+  for (const state of ["same", "fixed", "missing"]) {
+    const p = makePedal(dup, 0x23).connect();
+    if (state === "fixed") p.files.set(FLST, makeIndex([dup[0], [dup[1][0], 0x01000061]]));
+    if (state === "missing") p.files.delete(FLST);
+    const r = await restore(backup, { name: MS50 });
+    assert.equal(r.error, undefined, state);
+    assert.deepEqual(p.files.get(FLST), backup, state);
+    if (state === "same") assert.doesNotMatch(r.prompts[0], /WARNING/);
+    else assert.match(r.prompts[0], warning, state);
   }
 });
 
