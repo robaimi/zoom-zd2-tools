@@ -17,6 +17,7 @@ A ton of work exists for Zoom pedal hacking, and I want to properly credit where
 | --- | --- |
 | Putting the expression pedal on a non-pedal effect | Didn't find |
 | Lowering a parameter's maximum to limit the pedal's range | Didn't find |
+| Bit `0x40` in a parameter's flags marks the expression pedal parameter | Didn't find |
 | `0x10`, `0x12` and `0x14` look like guitar, acoustic and bass flags | [Stomphacks](https://github.com/thammer/stomphacks/blob/main/docs/zd2-format.md) documents the fields, lists their purpose as unknown |
 | Loading A1X FOUR effects on a G1X FOUR | Yes, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2/issues/21) did this in 2020, including the `MDL_` models |
 | Loading FOUR effects on MS+ pedals by changing the target to `0x90` | Yes, in [`zoom-zt2` issue 71](https://github.com/mungewell/zoom-zt2/issues/71) |
@@ -32,8 +33,10 @@ An effect's `DATA` block holds an ELF file with a table of 56-byte parameter rec
 | --- | --- |
 | `+0x0C` | Maximum |
 | `+0x10` | Default |
-| `+0x14` | Unknown. I keep it at or below the maximum |
+| `+0x14` | Unknown. I keep it at or below the maximum. It may be where tempo-synced values start: on `Rate`, `Speed` and `Time` it is usually 28 or 15 below the maximum in stock files |
 | `+0x30` | Flags. Bit `0x40` means the expression pedal controls it |
+
+In stock files, bit `0x40` matches the `"pedal"` setting in Zoom's own parameter text on all 6,197 parameters I could read, across 24 models. No stock effect has it on more than one parameter.
 
 To convert an effect:
 
@@ -45,6 +48,8 @@ To convert an effect:
 3. Give it an unused effect ID at `0x60` (4 bytes, little-endian) in the form `0x0B00xxxx`.
 4. `PRME` and `PRMJ` hold the English and Japanese parameter descriptions as JSON. In both, find the parameter you chose and overwrite `false` with `true` plus one space in its `"pedal"` setting. The space keeps the block the same length.
 5. Recompute the checksum (below).
+
+No stock `PEDAL` effect uses an ID from `0x0B001000` to `0x0B007FFF`, so that range is safe from clashes with them.
 
 Steps 1 and 2 are both needed: the flag did nothing on an effect left in `FILTER`. I haven't tested whether step 4 is needed.
 
@@ -67,13 +72,23 @@ Zoom's files mark this in the header. Stock files, except where noted:
 | Offset | Value | Set in files for |
 | --- | --- | --- |
 | `0x0C` | bit `0x01` | G3n, G3Xn, G5n, B3n |
-| `0x0C` | bit `0x02` | G1, B1 and A1 FOUR, and the X versions |
-| `0x0C` | `0x90` | MS-50G+, MS-60B+, MS-70CDR+. Tested on the MS-50G+ with bits `0x01` and `0x02` cleared |
-| `0x10` | `1` | G1 FOUR, G1X FOUR, G3n, G3Xn, G5n |
+| `0x0C` | bit `0x02` | G1, B1 and A1 FOUR, and the X versions, H8, R12, R20 |
+| `0x0C` | bit `0x04` | G6, G11 |
+| `0x0C` | bit `0x08` | B6 |
+| `0x0C` | bit `0x10` | G2 FOUR, G2X FOUR |
+| `0x0C` | bit `0x20` | B2 FOUR |
+| `0x0C` | bit `0x80` | MS-50G+, MS-60B+, MS-70CDR+ |
+| `0x0D` | bit `0x01` | MS-200D+ |
+| `0x0D` | bit `0x02` | MS-80IR+ |
+| `0x10` | `1` | G1 FOUR, G1X FOUR, G2 FOUR, G2X FOUR, G3n, G3Xn, G5n, G6 |
 | `0x12` | `1` | A1 FOUR, A1X FOUR |
-| `0x14` | `1` | B1 FOUR, B1X FOUR, B3n |
+| `0x14` | `1` | B1 FOUR, B1X FOUR, B2 FOUR, B3n, B6 |
 
-An effect can have more than one of these set. I checked the stock files for the G1, G1X, A1 and A1X FOUR, G3n, G3Xn, G5n and B3n, plus about 40% of those for the B1 and B1X FOUR, and found no exceptions. The MS+ row comes from other sources and my MS-50G+ test. I don't know whether the G1X FOUR needs these flags ([issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
+This is true of every stock file for those pedals. I checked 1,361 different effects from 24 models. An effect can have more than one of these set. `zoom-zt2` already named some of the `0x0C` bits.
+
+`0x10` is also set on every MS-50G+, MS-70CDR+, MS-80IR+ and MS-200D+ effect, and `0x14` on every MS-60B+ effect.
+
+Many MS+ effects have `0x90` at `0x0C`, which is the MS+ bit plus the G2 FOUR bit. On the MS-50G+ I tested `0x90` with bits `0x01` and `0x02` cleared. I don't know whether the G1X FOUR needs any of these flags ([issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
 
 ### Other things that differ between pedals
 
@@ -90,6 +105,8 @@ Two effects with the same ID break the pedal's effect list. Categories show only
 ## Checksum
 
 `0x08` holds a CRC32 of everything from `0x0C` up to the last 16 bytes of the file, with the bits inverted (XOR `0xFFFFFFFF`), little-endian. Already documented by `zoom-zt2`.
+
+Nine stock files have a checksum that doesn't match, and some of them, such as `CHRM_WAH`, are in the G1X FOUR's stock set. The pedal may not check it. I haven't tested that.
 
 ## Sources
 
