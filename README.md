@@ -37,12 +37,22 @@ The CLIs need Python 3.9 or later and nothing else.
    python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUS_G.ZD2
    ```
    The CLI never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
-3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects.
+3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up and restore `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects.
 
 ## Back Up First
 
-- **Effect index:** in `loader.html`, click **Backup FLST_SEQ.ZT2**. Any web install or uninstall also saves the pedal's index to your downloads before the first change in that browser tab.
+- **Effect index:** in `loader.html`, click **Backup FLST_SEQ.ZT2**. Any web install or uninstall also saves the pedal's index to your downloads before the first change in that browser tab. The filename includes the pedal model.
 - **Effect files:** the index backup does not contain the effects. Download any `.ZD2` you want to keep before replacing or uninstalling it.
+
+### Restore the Index
+
+In `loader.html`, click **Restore FLST_SEQ.ZT2…** and choose a saved `.ZT2` file. This works even if the index on the pedal is missing or damaged.
+
+- The file is checked before connecting. A damaged file is rejected.
+- Nothing is written until you confirm. The prompt lists effects added to and removed from the index, and `.ZD2` files on the pedal that the backup does not list as installed. If the current index cannot be read, it says so.
+- A backup that lists effects missing from the pedal is refused, and the missing effects are named. Entries that the pedal's current index already lists without a file are kept. Restore writes the index only. It does not put effect files or patches back.
+- Exception: if the pedal's index is missing or damaged, restore offers to leave the missing effects out, and names them. The backup's filename must name the connected model. Reinstall those effects afterward if you want them back.
+- A backup whose filename names a different model is refused. Backups saved as plain `FLST_SEQ.ZT2` do not name a model, so the prompt warns you. Restore them only to the pedal they came from.
 
 If categories on the pedal show only *"Missing effect / Not found"* and *"Bypass"*, two effects share an ID. Uninstall the `.ZD2` you just added and power-cycle the pedal.
 
@@ -60,14 +70,17 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
   - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
   - Installing over USB from the web app.
+  - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are flagged with a warning on MS+ targets.
   - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app.
+  - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**
   - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
   - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.
   - **One parameter per effect:** if multiple parameters have bit `0x40` set, the firmware only sweeps the first flagged parameter.
   - **Effect IDs must be unique:** colliding with an existing ID in `FLST_SEQ.ZT2` breaks the pedal's effect index until the duplicate is uninstalled.
+- **Restore limits:** the unreadable index was simulated in the browser on both pedals. Restoring over an index that is really damaged has not been tested.
 - **Not yet tested on hardware:** G1 FOUR, B1 FOUR, B1X FOUR, A1 FOUR, A1X FOUR, G3n, G3Xn, G5n, B3n, MS-60B+, MS-70CDR+. If you test another effect or pedal, please open an Issue with what worked (or didn't).
 
 ## Tests

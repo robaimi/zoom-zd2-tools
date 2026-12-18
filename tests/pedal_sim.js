@@ -13,6 +13,8 @@ class PedalSim {
     this.model = model;
     this.writes = []; // "PUT name" / "DEL name"
     this.truncate = null; // filename whose reads stop after 512 bytes
+    this.badCrc = null; // filename whose reads arrive with a wrong checksum
+    this.open = null; // file left open by the last open command
     this.corrupt = null; // filename whose writes get a flipped bit
     this.corruptTimes = Infinity;
     const self = this;
@@ -78,7 +80,7 @@ class PedalSim {
         if (this.files.delete(name(5))) this.writes.push("DEL " + name(5));
         return this.reply(OK);
       case 0x20: // open
-        this.cur = name(15);
+        this.cur = this.open = name(15);
         if (b[5] === 2) {
           this.mode = "read"; this.pos = 0; this.armed = false;
         } else {
@@ -98,6 +100,9 @@ class PedalSim {
         this.files.set(this.cur, out);
         return this.reply(OK);
       }
+      case 0x21: // close
+        this.open = null;
+        return this.reply(OK);
       case 0x22: // request read block
         this.armed = true;
         return this.reply(OK);
@@ -111,7 +116,9 @@ class PedalSim {
           if (this.truncate === this.cur) data = data.subarray(0, 512);
           const c = data.subarray(this.pos, this.pos + 512);
           this.pos += c.length;
-          return this.reply([...HEAD, 4, 0, 0, 0, c.length & 127, c.length >> 7, ...Z.pack7(c), ...Z.encodeCrc5(c)]);
+          const crc = Z.encodeCrc5(c);
+          if (this.badCrc === this.cur) crc[0] ^= 1;
+          return this.reply([...HEAD, 4, 0, 0, 0, c.length & 127, c.length >> 7, ...Z.pack7(c), ...crc]);
         }
         return this.reply(OK);
       default:
