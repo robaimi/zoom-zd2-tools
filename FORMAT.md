@@ -109,23 +109,23 @@ Give every effect its own ID. What happens when two share one depends on the ped
 
 `0x08` holds a CRC32 of everything from `0x0C` up to the last 16 bytes of the file, with the bits inverted (XOR `0xFFFFFFFF`), little-endian. Already documented by `zoom-zt2`.
 
-Nine of the 1,361 stock files have a checksum that doesn't match:
+Ten stock files have a checksum that doesn't match. Nine are among the 1,361 files above. The tenth is an older `OUT_VP`, and the newer one is correct.
 
-| File | Checksum made for | Version now |
-| --- | --- | --- |
-| `CHRM_WAH` | 1.40 | 1.50 |
-| `OPTCOMP` | 1.30 | 1.50 |
-| `BG_GRID`, `FDMA2X12`, `MK1_1X12`, `MS4X12GB` | 1.20 | 1.30 |
-| `DUO_PHA`, `STBGEQ1U` | 1.00 | 1.10 |
-| `BASS_BB` | unexplained | |
+| File | What Zoom changed without updating the checksum |
+| --- | --- |
+| `CHRM_WAH` | Version 1.40 to 1.50, target bit |
+| `OPTCOMP` | Version 1.30 to 1.50, target bit |
+| `BG_GRID`, `FDMA2X12`, `MK1_1X12`, `MS4X12GB`, `OUT_VP` | Version 1.20 to 1.30, target bit |
+| `DUO_PHA`, `STBGEQ1U` | Version 1.00 to 1.10, target bit |
+| `BASS_BB` (MS-60B+) | The name inside the effect code, `Bass BB` to `BBB Pre` |
 
-The first eight match again if you put back the old version number and clear a target pedal bit at `0x0C` (`0x04` for G6/G11 or `0x80` for MS+). It looks like Zoom updated the header and not the checksum. `BASS_BB` doesn't match with any single change I tried.
+The target bit is at `0x0C`: `0x04` for G6/G11 or `0x80` for MS+. In each case the checksum matches again if you undo the change.
 
-The first six in the table are in the G1X FOUR's stock set. The pedal may not check the value. I haven't tested that.
+**Tested:** the G1X FOUR (firmware 2.00) accepts `CHRM_WAH` with its wrong checksum. The pedal's own copy had it, and after uninstalling and reinstalling the same file it worked, saved in a patch and survived power cycles. I haven't tested other files or a deliberately wrong checksum.
 
 ### Telling if a file is cut short
 
-From `0x80`, the file is a series of blocks: a 4-byte tag, a 4-byte little-endian length, then the data. In all 1,361 stock files the last block ends exactly 16 bytes before the end of the file. The length at `0x04` covers only the header, so it doesn't help.
+From `0x80`, the file is a series of blocks: a 4-byte tag, a 4-byte little-endian length, then the data. In all 1,361 stock files the last block ends exactly 16 bytes before the end of the file. The length at `0x04` covers only the header and is 120 in all of them, so it doesn't help.
 
 ## Sources
 

@@ -34,6 +34,7 @@ KNOWN_ZOOM_FILES: dict[str, tuple[int, int]] = {
     "DUO_PHA.ZD2": (21071, 0xf78196d5),
     "STBGEQ1U.ZD2": (19738, 0x3f1ea3d8),
     "BASS_BB.ZD2": (17092, 0x13aebc89),
+    "OUT_VP.ZD2": (4944, 0x81fa5f64),
 }
 
 

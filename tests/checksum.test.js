@@ -150,7 +150,7 @@ out = [[m.KNOWN_ZOOM_FILES, [check(m, c) for c in cases]] for m in (pedalize_zd2
 print(json.dumps(out))`;
   const input = JSON.stringify(cases.map(b => Buffer.from(b).toString("base64")));
   const res = JSON.parse(execFileSync("python3", ["-B", "-c", py], { cwd: ROOT, input }));
-  assert.equal(Object.keys(Z.KNOWN_ZOOM_FILES).length, 9);
+  assert.equal(Object.keys(Z.KNOWN_ZOOM_FILES).length, 10);
   for (const [list, got] of res) {
     assert.deepEqual(list, Z.KNOWN_ZOOM_FILES);
     assert.deepEqual(got, js);
