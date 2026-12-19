@@ -5,6 +5,7 @@ require("../zoom_midi.js");
 const Z = globalThis.ZoomMidi;
 const HEAD = [0x52, 0x00, 0x6E, 0x60];
 const OK = [...HEAD, 4, 0, 0, 0, 0, 0];
+const REFUSED = [...HEAD, 4, 0x7F, 0x7F, 0x7F, 0x7F, 0x0F]; // -1. The G1X FOUR's code is known, the rest of its reply isn't.
 const b128 = (n) => [0, 1, 2, 3, 4].map(i => Math.floor(n / 128 ** i) % 128);
 
 class PedalSim {
@@ -17,6 +18,10 @@ class PedalSim {
     this.open = null; // file left open by the last open command
     this.corrupt = null; // filename whose writes get a flipped bit
     this.corruptTimes = Infinity;
+    // { name, at, via }: refuse writes of this file once `at` bytes are stored (0 = refuse to create it).
+    // via "result" puts the code only in the reply to the following 0x05, not in the direct reply.
+    this.refuse = null;
+    this.blocks = 0; // write blocks received
     const self = this;
     this.output = { name: "ZOOM SIM", open() {}, close() {}, send: (m) => self.receive(m) };
     this.input = {
@@ -50,6 +55,15 @@ class PedalSim {
     queueMicrotask(() => f && f({ data: Uint8Array.from([0xF0, ...body, 0xF7]) }));
   }
 
+  refused(stored) {
+    return Boolean(this.refuse && this.refuse.name === this.cur && stored >= this.refuse.at);
+  }
+
+  replyRefused() {
+    this.refusing = true;
+    return this.reply(this.refuse.via === "result" ? OK : REFUSED);
+  }
+
   receive(msg) {
     const b = Array.from(msg).slice(1, -1);
     const name = (off) => Z.readCString(Uint8Array.from(b), off, 64);
@@ -77,7 +91,8 @@ class PedalSim {
         return this.reply(p);
       }
       case 0x24: // delete
-        if (this.files.delete(name(5))) this.writes.push("DEL " + name(5));
+        if (!this.files.delete(name(5))) return this.reply(REFUSED); // nothing to delete, as on the G1X FOUR
+        this.writes.push("DEL " + name(5));
         return this.reply(OK);
       case 0x20: // open
         this.cur = this.open = name(15);
@@ -85,12 +100,16 @@ class PedalSim {
           this.mode = "read"; this.pos = 0; this.armed = false;
         } else {
           this.mode = "write";
+          this.refusing = false;
+          if (this.refused(0)) return this.replyRefused();
           this.files.set(this.cur, new Uint8Array(0));
           this.writes.push("PUT " + this.cur);
           this.flip = this.corrupt === this.cur && this.corruptTimes-- > 0;
         }
         return this.reply(OK);
       case 0x23: { // write block
+        this.blocks++;
+        if (this.refusing || this.refused(this.files.get(this.cur).length)) return this.replyRefused();
         const block = Z.unpack7(Uint8Array.from(b.slice(15, -5)), b[10] + (b[11] << 7));
         const old = this.files.get(this.cur);
         const out = new Uint8Array(old.length + block.length);
@@ -120,7 +139,7 @@ class PedalSim {
           if (this.badCrc === this.cur) crc[0] ^= 1;
           return this.reply([...HEAD, 4, 0, 0, 0, c.length & 127, c.length >> 7, ...Z.pack7(c), ...crc]);
         }
-        return this.reply(OK);
+        return this.reply(this.mode === "write" && this.refusing ? REFUSED : OK);
       default:
         return this.reply(OK);
     }
