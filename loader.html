@@ -380,12 +380,12 @@
   </form>
 </dialog>
 
-<script src="zoom_midi.js?v=20261218j"></script>
+<script src="zoom_midi.js?v=20261219c"></script>
 <script>
 const {
   GROUP_NAMES, formatBytes, hexId, companionName,
   flstEntries, assertPedalFileName, readLiveFlst, rememberFlst, flstBackupName, escapeHtml, clickOnKey,
-  TARGETS, describeZd2Compatibility, isAlreadyCompatible,
+  TARGETS, describeZd2Compatibility, installWarning,
   parseZd2Meta, bytesToBase64, base64ToBytes, downloadBlob,
   cacheFlst, loadCachedFlst, connectPedal, installEffectsToPedal, restoreFlstToPedal,
 } = ZoomMidi;
@@ -641,9 +641,11 @@ function renderQueue() {
     let compatTag = "";
     const key = connectedIdentity && connectedIdentity.key;
     if (TARGETS[key]) {
-      const compat = describeZd2Compatibility(item.bytes);
-      if (!isAlreadyCompatible(item.bytes, item.group, item.id, key, compat)) {
-        compatTag = `<br><span style="color:var(--warn);">Not marked for ${escapeHtml(connectedIdentity.label)} (built for ${escapeHtml(compat.summary)})</span>`;
+      const warning = installWarning(item.bytes, item.group, item.id, key);
+      if (warning) {
+        const label = escapeHtml(connectedIdentity.label);
+        const why = warning === "hidden" ? `${label} will probably not list it` : `Not marked for ${label}`;
+        compatTag = `<br><span style="color:var(--warn);">${why} (built for ${escapeHtml(describeZd2Compatibility(item.bytes).summary)})</span>`;
       }
     }
 

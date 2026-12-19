@@ -149,6 +149,14 @@
     ) >>> 0;
   }
 
+  // Result code in a file-transfer reply: 52 00 6E 60 03, then a signed 32-bit number as five 7-bit bytes,
+  // lowest first. 0 is OK. Seen on G1X FOUR: -6 looking up a missing file, -1 refusing to create one.
+  // Other replies (60 04) carry data, not a code.
+  function replyStatus(p) {
+    if (p.length !== 10 || p[0] !== 0x52 || p[2] !== 0x6E || p[3] !== 0x60 || p[4] !== 0x03) return 0;
+    return decodeCrc5(p, 5) | 0;
+  }
+
   // FLST_SEQ.ZT2 parser & builder (exact 8502-byte structure matching zoomzt2.py)
   function parseFlstZt2(bytes) {
     if (bytes.length < 78 || readCString(bytes, 0, 4) !== ">>>") {
@@ -542,20 +550,22 @@
   }
 
   // Per-model header flags (offsets from 0x0C) and categories. Keep in step with TARGETS in port_zd2.py.
+  // idByte2: second Effect ID bytes the target accepts (null = any). G1X FOUR: 0x40, 0x80 and 0xA0 are
+  // tested, and 0xFF is used by a stock effect. G1 FOUR is untested, so it keeps 0x00 only.
   const TARGETS = {
-    g1xfour:  { label: "G1X FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: true,  singleScreen: true },
-    g1four:   { label: "G1 FOUR",   orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: true,  singleScreen: true },
-    a1xfour:  { label: "A1X FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], requireB2Zero: false, singleScreen: true },
-    a1four:   { label: "A1 FOUR",   orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], requireB2Zero: false, singleScreen: true },
-    b1xfour:  { label: "B1X FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: true },
-    b1four:   { label: "B1 FOUR",   orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: true },
-    g3xn:     { label: "G3Xn",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-    g3n:      { label: "G3n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-    g5n:      { label: "G5n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-    b3n:      { label: "B3n",       orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], requireB2Zero: false, singleScreen: false },
-    ms50gp:   { label: "MS-50G+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
-    ms60bp:   { label: "MS-60B+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], requireB2Zero: false, singleScreen: false, requiresZic: true },
-    ms70cdrp: { label: "MS-70CDR+", clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x06,0x07,0x08,0x09],      requireB2Zero: false, singleScreen: false, requiresZic: true },
+    g1xfour:  { label: "G1X FOUR",  orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], idByte2: [0x00,0x40,0x80,0xA0,0xFF], singleScreen: true },
+    g1four:   { label: "G1 FOUR",   orFlags: { 0x00: 0x02, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      idByte2: [0x00],  singleScreen: true },
+    a1xfour:  { label: "A1X FOUR",  orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B,0x14], idByte2: null, singleScreen: true },
+    a1four:   { label: "A1 FOUR",   orFlags: { 0x00: 0x02, 0x06: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x14], idByte2: null, singleScreen: true },
+    b1xfour:  { label: "B1X FOUR",  orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], idByte2: null, singleScreen: true },
+    b1four:   { label: "B1 FOUR",   orFlags: { 0x00: 0x02, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09],      idByte2: null, singleScreen: true },
+    g3xn:     { label: "G3Xn",      orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], idByte2: null, singleScreen: false },
+    g3n:      { label: "G3n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], idByte2: null, singleScreen: false },
+    g5n:      { label: "G5n",       orFlags: { 0x00: 0x01, 0x04: 0x01, 0x0C: 0x80 }, groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], idByte2: null, singleScreen: false },
+    b3n:      { label: "B3n",       orFlags: { 0x00: 0x01, 0x08: 0x01 },             groups: [0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0B], idByte2: null, singleScreen: false },
+    ms50gp:   { label: "MS-50G+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], idByte2: null, singleScreen: false, requiresZic: true },
+    ms60bp:   { label: "MS-60B+",   clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09], idByte2: null, singleScreen: false, requiresZic: true },
+    ms70cdrp: { label: "MS-70CDR+", clearFlags: { 0x00: 0x03 }, orFlags: { 0x00: 0x90 }, groups: [0x01,0x02,0x03,0x06,0x07,0x08,0x09],      idByte2: null, singleScreen: false, requiresZic: true },
   };
 
   function describeZd2Compatibility(raw) {
@@ -611,8 +621,20 @@
       if ((raw[0x0C + parseInt(relStr, 10)] & mask) !== mask) return false;
     }
     if (!tgt.groups.includes(origGroup)) return false;
-    if (tgt.requireB2Zero && (((origId >>> 16) & 0xFF) !== 0)) return false;
-    return true;
+    return idByte2Ok(origId, targetKey);
+  }
+
+  function idByte2Ok(id, targetKey) {
+    const allowed = TARGETS[targetKey].idByte2;
+    return !allowed || allowed.includes((id >>> 16) & 0xFF);
+  }
+
+  // Why the loader should ask before installing a file as it is: "hidden" (the G1X FOUR will probably store
+  // it without listing it), "unmarked" (not marked for the pedal) or "" (no warning).
+  // On the G1X FOUR only bit 0x02 at 0x0C matters (tested), not 0x10, the second ID byte or AG MODEL.
+  function installWarning(raw, group, id, targetKey) {
+    if (targetKey === "g1xfour") return raw[0x0C] & 0x02 ? "" : "hidden";
+    return isAlreadyCompatible(raw, group, id, targetKey, describeZd2Compatibility(raw)) ? "" : "unmarked";
   }
 
   function findBytes(haystack, needle, start = 0) {
@@ -949,10 +971,23 @@
     }
 
     async fileUpload(name, data, onProgress) {
-      await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x24], name);
-      await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x20, 0x01, 0,0,0,0,0,0,0,0,0], name);
-      await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
       let sent = 0;
+      // Stop at the first refused reply, and close the file so the session can go on.
+      const accepted = async (reply) => {
+        const code = replyStatus(reply);
+        if (code >= 0) return;
+        try { await this.fileClose(); } catch {}
+        const err = new Error(sent
+          ? `The pedal refused ${name} (error ${code}) after ${sent} of ${data.length} B.`
+          : `The pedal refused ${name} (error ${code}) before any of it was stored.`);
+        err.refused = true;
+        err.sent = sent;
+        throw err;
+      };
+      // Deletes any old copy. Not checked: it answers with an error when there is none.
+      await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x24], name);
+      await accepted(await this.sendFilename([0x52, 0x00, 0x6E, 0x60, 0x20, 0x01, 0,0,0,0,0,0,0,0,0], name));
+      await accepted(await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]));
       while (sent < data.length) {
         const len = Math.min(512, data.length - sent);
         const slice = data.subarray(sent, sent + len);
@@ -963,8 +998,8 @@
           len & 0x7F, (len >>> 7) & 0x7F, 0, 0, 0,
           ...packed, ...crc5,
         ];
-        await this.sendAndRecv(packet);
-        await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]);
+        await accepted(await this.sendAndRecv(packet));
+        await accepted(await this.sendAndRecv([0x52, 0x00, 0x6E, 0x60, 0x05, 0x00]));
         sent += len;
         if (onProgress) onProgress(sent, data.length);
       }
@@ -1355,10 +1390,13 @@
 
       // Ask before anything on the pedal is overwritten
       if (!expectedTargetKey && identity && TARGETS[identity.key]) {
-        const wrong = plan.filter(p => !isAlreadyCompatible(p.bytes, p.group, p.id, identity.key, describeZd2Compatibility(p.bytes)));
+        const wrong = plan.filter(p => installWarning(p.bytes, p.group, p.id, identity.key));
         if (wrong.length) {
           const list = wrong.map(p => `${p.fileName} (built for ${describeZd2Compatibility(p.bytes).summary})`).join("\n");
-          if (!(await confirmFn(`Not marked as compatible with ${identity.label}:\n${list}\n\nCross-Load can adapt it. Install anyway?`))) {
+          const why = identity.key === "g1xfour"
+            ? `The ${identity.label} will probably store ${wrong.length === 1 ? "this effect" : "these effects"} without listing ${wrong.length === 1 ? "it" : "them"} (bit 0x02 at 0x0C is not set)`
+            : `Not marked as compatible with ${identity.label}`;
+          if (!(await confirmFn(`${why}:\n${list}\n\nCross-Load can adapt ${wrong.length === 1 ? "it" : "them"}. Install anyway?`))) {
             throw new Error("Install cancelled. Nothing was written.");
           }
         }
@@ -1374,12 +1412,26 @@
 
       // Upload each .ZD2 (and companion .ZIC / .ZIR when present)
       const totalFiles = plan.length;
+      const stored = []; // .ZD2 files on the pedal that the index doesn't list until the last step
+      const upload = async (p, name, bytes, progress) => {
+        try {
+          await client.fileUpload(name, bytes, progress);
+        } catch (e) {
+          if (!e.refused) throw e;
+          const msg = [e.message, "The effect index was not changed."];
+          if (e.sent) msg.push(`An incomplete ${name} may be on the pedal.`);
+          if (p.replaced) msg.push(`The old copy of ${p.fileName} was deleted or replaced first, but the index still lists it. Install a working copy, or uninstall it, before using patches that need it.`);
+          else if (!e.sent && name === p.fileName) msg.push("Some filenames are refused: try renaming the file.");
+          if (stored.length) msg.push(`Uploaded but not in the index: ${stored.join(", ")}. Install again to finish.`);
+          throw new Error(msg.join(" "));
+        }
+      };
       for (let i = 0; i < totalFiles; i++) {
         const p = plan[i];
         const basePct = 18 + Math.round((i / totalFiles) * 68);
         const spanPct = Math.max(1, Math.round(68 / totalFiles));
         onStatus(`Uploading ${p.fileName} (${i + 1}/${totalFiles})...`);
-        await client.fileUpload(p.fileName, p.bytes, (sent, total) => {
+        await upload(p, p.fileName, p.bytes, (sent, total) => {
           onProgress(basePct + Math.round((sent / total) * spanPct * (verifyReadback ? 0.65 : 0.85)));
         });
 
@@ -1391,15 +1443,16 @@
           }
         }
         sizes.set(p.fileName.toUpperCase(), p.bytes.length);
+        stored.push(p.fileName);
 
         if (p.zicBytes) {
           onStatus(`Uploading ${p.zicName} (${i + 1}/${totalFiles})...`);
-          await client.fileUpload(p.zicName, p.zicBytes);
+          await upload(p, p.zicName, p.zicBytes);
           sizes.set(p.zicName.toUpperCase(), p.zicBytes.length);
         }
         if (p.zirBytes) {
           onStatus(`Uploading ${p.zirName} (${i + 1}/${totalFiles})...`);
-          await client.fileUpload(p.zirName, p.zirBytes);
+          await upload(p, p.zirName, p.zirBytes);
           sizes.set(p.zirName.toUpperCase(), p.zirBytes.length);
         }
         workingFlst = flstAddEffect(workingFlst, p.fileName, p.version, p.id);
@@ -1442,6 +1495,7 @@
     unpack7,
     encodeCrc5,
     decodeCrc5,
+    replyStatus,
     parseFlstZt2,
     validateFlst,
     buildFlstZt2,
@@ -1466,6 +1520,8 @@
     TARGETS,
     describeZd2Compatibility,
     isAlreadyCompatible,
+    idByte2Ok,
+    installWarning,
     findBytes,
     writePaddedAscii,
     parseFlstIds,

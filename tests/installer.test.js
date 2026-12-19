@@ -135,6 +135,94 @@ test("an effect not marked for the connected pedal asks first", async () => {
   assert.deepEqual(p.writes, []);
 });
 
+test("G1X FOUR asks only when bit 0x02 at 0x0C is missing", async () => {
+  const make = (id, b0) => {
+    const b = fakeZd2(id);
+    b[0x0C] = b0; b[0x10] = 0; b[0x18] = 0; // as A1X FOUR ADVNR
+    return Z.rewriteZd2Id(b, id);
+  };
+  const opts = (asked) => ({ backupFn: () => {}, confirmFn: (m) => { asked.push(m); return false; } });
+  for (const id of [0x02001234, 0x02400030, 0x01a01000, 0x144000a0]) {
+    const asked = [];
+    const p = makePedal(STOCK).connect();
+    await Z.installEffectsToPedal([{ fileName: "NEW.ZD2", bytes: make(id, 0x02) }], opts(asked));
+    assert.deepEqual(asked, []);
+    assert.ok(p.index().some(e => e.id === id && e.group === id >>> 24));
+  }
+  for (const b0 of [0x01, 0x05, 0x90]) {
+    const asked = [];
+    const p = makePedal(STOCK).connect();
+    await assert.rejects(Z.installEffectsToPedal([{ fileName: "NEW.ZD2", bytes: make(0x02001234, b0) }], opts(asked)), /Nothing was written/);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /^The G1X FOUR will probably store this effect without listing it \(bit 0x02 at 0x0C is not set\):\nNEW\.ZD2/);
+    assert.deepEqual(p.writes, []);
+  }
+});
+
+test("G1 FOUR keeps the stricter prompt", () => {
+  const b = fakeZd2(0x02400030);
+  assert.equal(Z.installWarning(b, 0x02, 0x02001234, "g1four"), "");
+  assert.equal(Z.installWarning(b, 0x02, 0x02400030, "g1four"), "unmarked");
+  assert.equal(Z.installWarning(b, 0x14, 0x14001234, "g1four"), "unmarked");
+});
+
+test("result codes are read from 60 03 replies only", () => {
+  const hex = (s) => Uint8Array.from(s.split(" "), x => parseInt(x, 16));
+  // Recorded from a G1X FOUR, FW 2.00, except the -1, which is built from the decoded value.
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 00 00 00 00 00")), 0);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 7a 7f 7f 7f 0f")), -6);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 7f 7f 7f 7f 0f")), -1);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 04 25 00 00 17 7f 7f 7f 7f 0f")), 0); // data that looks like a code
+  assert.equal(Z.replyStatus(hex("52 00 6e 00 00")), 0);
+});
+
+test("a refused create stops before any data is sent", async () => {
+  for (const via of ["direct", "result"]) {
+    const p = makePedal(STOCK).connect();
+    const index = p.files.get(FLST);
+    p.refuse = { name: "TS_BOOST.ZD2", at: 0, via };
+    await assert.rejects(install("TS_BOOST.ZD2", 0x03000100), (e) => {
+      assert.match(e.message, /^The pedal refused TS_BOOST\.ZD2 \(error -1\) before any of it was stored\. The effect index was not changed\./);
+      assert.match(e.message, /renaming/);
+      return true;
+    });
+    assert.equal(p.blocks, 0);
+    assert.equal(p.open, null); // closed, so the session can go on
+    assert.equal(p.files.get(FLST), index);
+    await install("TSBOOST2.ZD2", 0x03000100);
+    assert.equal(p.index().length, 3);
+  }
+});
+
+test("a refused block stops the upload there", async () => {
+  for (const via of ["direct", "result"]) {
+    const p = makePedal(STOCK).connect();
+    p.refuse = { name: "NEW.ZD2", at: 512, via };
+    await assert.rejects(install("NEW.ZD2", 0x07001234, { verifyReadback: false }),
+      /refused NEW\.ZD2 \(error -1\) after 512 of 1200 B\..*index was not changed.*incomplete NEW\.ZD2/);
+    assert.equal(p.blocks, 2);
+    assert.equal(p.index().length, 2);
+  }
+});
+
+test("a refusal says what happened to a replaced file and to earlier files in the batch", async () => {
+  const p = makePedal(STOCK).connect();
+  p.refuse = { name: "OTHER.ZD2", at: 0 };
+  await assert.rejects(Z.installEffectsToPedal([
+    { fileName: "NEW.ZD2", bytes: fakeZd2(0x07001234) }, { fileName: "OTHER.ZD2", bytes: fakeZd2(0x02000020) },
+  ], quiet), /old copy of OTHER\.ZD2 was deleted.*still lists it.*not in the index: NEW\.ZD2/);
+});
+
+test("a refused icon is reported, and a refused index write is still the index error", async () => {
+  const ms = makePedal(STOCK, 0x23).connect();
+  ms.refuse = { name: "NEW.ZIC", at: 0 };
+  await assert.rejects(install("NEW.ZD2", 0x07001234), /refused NEW\.ZIC.*not in the index: NEW\.ZD2/);
+  const p = makePedal(STOCK).connect();
+  p.refuse = { name: FLST, at: 0 };
+  await assert.rejects(install("NEW.ZD2", 0x07001234), /could not be verified/);
+  assert.equal(p.blocks, 3); // NEW.ZD2 only
+});
+
 test("the original index is saved once, before the first write", async () => {
   const p = makePedal([["UNIQUE.ZD2", 0x02000777]]).connect();
   const original = p.files.get(FLST);
@@ -154,12 +242,12 @@ test("escapeHtml neutralises markup", () => {
 
 test("TARGETS matches port_zd2.py", () => {
   const py = `import json, port_zd2 as p
-print(json.dumps({k: [t["label"], t.get("clear_flags", {}), t["or_flags"], t["groups"], t["require_b2_zero"],
+print(json.dumps({k: [t["label"], t.get("clear_flags", {}), t["or_flags"], t["groups"], t["id_byte2"],
   t["single_screen"], t.get("requires_zic", False)] for k, t in p.TARGETS.items()}))`;
   const out = require("node:child_process").execFileSync(
     "python3", ["-B", "-c", py], { cwd: require("node:path").join(__dirname, "..") });
   const js = Object.fromEntries(Object.entries(Z.TARGETS).map(([k, t]) => [k,
-    [t.label, t.clearFlags || {}, t.orFlags, t.groups, t.requireB2Zero, t.singleScreen, Boolean(t.requiresZic)]]));
+    [t.label, t.clearFlags || {}, t.orFlags, t.groups, t.idByte2, t.singleScreen, Boolean(t.requiresZic)]]));
   assert.deepEqual(JSON.parse(JSON.stringify(js)), JSON.parse(out));
 });
 

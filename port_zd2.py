@@ -103,76 +103,78 @@ def check_source(raw: bytes, path: str) -> None:
               "The new file gets a valid one.", file=sys.stderr)
 
 
-# Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora)
+# Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora).
+# id_byte2: second Effect ID bytes the target accepts (None = any). G1X FOUR: 0x40, 0x80 and 0xA0 are
+# tested, and 0xFF is used by a stock effect. G1 FOUR is untested, so it keeps 0x00 only.
 TARGETS: dict[str, dict] = {
     "g1xfour": {
         "label": "G1X FOUR",
         "or_flags": {0x00: 0x02, 0x04: 0x01, 0x0C: 0x80},
-        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": True,
+        "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x14],
+        "id_byte2": [0x00, 0x40, 0x80, 0xA0, 0xFF],
         "single_screen": True,
     },
     "g1four": {
         "label": "G1 FOUR",
         "or_flags": {0x00: 0x02, 0x04: 0x01, 0x0C: 0x80},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
-        "require_b2_zero": True,
+        "id_byte2": [0x00],
         "single_screen": True,
     },
     "a1xfour": {
         "label": "A1X FOUR",
         "or_flags": {0x00: 0x02, 0x06: 0x01},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x14],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": True,
     },
     "a1four": {
         "label": "A1 FOUR",
         "or_flags": {0x00: 0x02, 0x06: 0x01},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x14],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": True,
     },
     "b1xfour": {
         "label": "B1X FOUR",
         "or_flags": {0x00: 0x02, 0x08: 0x01},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": True,
     },
     "b1four": {
         "label": "B1 FOUR",
         "or_flags": {0x00: 0x02, 0x08: 0x01},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": True,
     },
     "g3xn": {
         "label": "G3Xn",
         "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
     },
     "g3n": {
         "label": "G3n",
         "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
     },
     "g5n": {
         "label": "G5n",
         "or_flags": {0x00: 0x01, 0x04: 0x01, 0x0C: 0x80},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
     },
     "b3n": {
         "label": "B3n",
         "or_flags": {0x00: 0x01, 0x08: 0x01},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0B],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
     },
     "ms50gp": {
@@ -180,7 +182,7 @@ TARGETS: dict[str, dict] = {
         "clear_flags": {0x00: 0x03},
         "or_flags": {0x00: 0x90},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x08, 0x09],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
         "requires_zic": True,
     },
@@ -189,7 +191,7 @@ TARGETS: dict[str, dict] = {
         "clear_flags": {0x00: 0x03},
         "or_flags": {0x00: 0x90},
         "groups": [0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x08, 0x09],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
         "requires_zic": True,
     },
@@ -198,7 +200,7 @@ TARGETS: dict[str, dict] = {
         "clear_flags": {0x00: 0x03},
         "or_flags": {0x00: 0x90},
         "groups": [0x01, 0x02, 0x03, 0x06, 0x07, 0x08, 0x09],
-        "require_b2_zero": False,
+        "id_byte2": None,
         "single_screen": False,
         "requires_zic": True,
     },
@@ -255,6 +257,17 @@ def default_target_group(orig_group: int, target_key: str) -> int:
     return 0x07 if 0x07 in allowed else allowed[0]
 
 
+def id_byte2_ok(effect_id: int, target_key: str) -> bool:
+    allowed = TARGETS[target_key]["id_byte2"]
+    return allowed is None or ((effect_id >> 16) & 0xFF) in allowed
+
+
+def id_byte2_error(target_key: str) -> str:
+    tgt = TARGETS[target_key]
+    allowed = " or ".join(f"0x{b:02x}" for b in tgt["id_byte2"])
+    return f"Byte 2 of Effect ID must be {allowed} for {tgt['label']}."
+
+
 def suggest_port_id(
     orig_id: int,
     target_group: int,
@@ -263,16 +276,16 @@ def suggest_port_id(
 ) -> tuple[int, str]:
     orig_group = (orig_id >> 24) & 0xFF
     orig_b2 = (orig_id >> 16) & 0xFF
-    req_b2_zero = TARGETS[target_key]["require_b2_zero"]
+    b2_ok = id_byte2_ok(orig_id, target_key)
     collides = bool(used_ids and orig_id in used_ids)
 
-    if target_group == orig_group and (not req_b2_zero or orig_b2 == 0) and not collides:
+    if target_group == orig_group and b2_ok and not collides:
         return orig_id, "kept original ID"
 
     reasons = []
     if target_group != orig_group:
         reasons.append("group remapped")
-    if req_b2_zero and orig_b2 != 0:
+    if not b2_ok:
         reasons.append(f"byte 2 was 0x{orig_b2:02x}")
     if collides:
         reasons.append("original ID collided")
@@ -395,9 +408,10 @@ def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[s
         )
     if tgt.get("requires_zic"):
         if grp == 0x14 or upper.startswith("MDL_"):
+            tested = "" if target_key == "ms50gp" else f" Not tested on {tgt['label']}."
             warns.append(
-                f"A1X acoustic resonance models (MDL_* / AG MODEL) rely on A1X-specific resonance data "
-                f"and are not supported on {tgt['label']}; non-resonance A1X effects (e.g. BAGGSEQ, PARAEQ2, DUAL_CMP) work normally."
+                "A1X acoustic models (MDL_* / AG MODEL) install on the MS-50G+ and change the sound, the same as on "
+                f"the G1X FOUR, but their body FIR has no audible effect on either pedal.{tested}"
             )
         if grp == 0x05:
             warns.append(
@@ -461,8 +475,8 @@ def port_zd2(
         id_reason = "user-specified"
         if (new_id >> 24) != target_group:
             raise ValueError(f"Effect ID 0x{new_id:08x} top byte must match group 0x{target_group:02x}")
-        if tgt["require_b2_zero"] and ((new_id >> 16) & 0xFF) != 0:
-            raise ValueError(f"Byte 2 of Effect ID should be 0x00 for {tgt['label']} visibility (got 0x{new_id:08x})")
+        if not id_byte2_ok(new_id, target_key):
+            raise ValueError(id_byte2_error(target_key))
 
     final_name = display_name.strip() if display_name else orig_name
     if final_name != orig_name:
@@ -602,8 +616,8 @@ def main() -> None:
                     if (cand_id >> 24) != target_group:
                         print(f"  Top byte must be 0x{target_group:02x} to match {GROUPS[target_group][0]}.")
                         continue
-                    if tgt["require_b2_zero"] and ((cand_id >> 16) & 0xFF) != 0:
-                        print(f"  Byte 2 must be 0x00 for {tgt['label']} visibility.")
+                    if not id_byte2_ok(cand_id, args.target):
+                        print(f"  {id_byte2_error(args.target)}")
                         continue
                     if cand_id in flst_ids:
                         print(f"  Collides with {flst_ids[cand_id]} in {args.flst}.")

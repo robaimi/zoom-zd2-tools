@@ -64,7 +64,7 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
 - **File checks:** a `.ZD2` is refused before it is installed, pedalized or cross-loaded if its header length isn't 120, its data blocks don't end where they should, or its checksum is wrong. The error says which. Correctly built DIY effects pass.
 - **Known Zoom files:** ten stock files shipped with a checksum that doesn't match. They are recognized by name, size and contents, and installed unchanged. If another unmodified Zoom file is refused, please open an issue.
 - **DIY effects:** no check can tell whether an effect's code will crash. If a saved patch contains one that does, the pedal may not start. Turn autosave off and try new effects in an unsaved patch. [Stomphacks' safety notes](https://github.com/thammer/stomphacks/blob/main/SAFETY.md) explain the risks.
-- **Saving a file to install later:** Pedalize picks an ID in `0x0b001000`-`0x0b007fff`. Cross-Load keeps the original ID when the target accepts it, otherwise it picks one in `0x<grp>001000`-`0x<grp>007fff`. To check for clashes, give it the destination's `FLST_SEQ.ZT2` (the **Effect ID** section in the web apps, `--flst` in the CLIs).
+- **Saving a file to install later:** Pedalize picks an ID in `0x0b001000`-`0x0b007fff`. Cross-Load keeps the original ID when the target accepts it, otherwise it picks one in `0x<grp>001000`-`0x<grp>007fff`. Cross-loading an effect again can give it a different ID than an older version did. Patches saved with the old copy then show it as missing, so keep the old file if you use it in patches. To check for clashes, give it the destination's `FLST_SEQ.ZT2` (the **Effect ID** section in the web apps, `--flst` in the CLIs).
 
 ## Hardware Verification Status
 
@@ -73,14 +73,16 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
   - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
   - A1X FOUR `PARAEQ2`, `BAGGSEQ` and `ADVNR`, installed unmodified (FW 2.00). All work and survive a power cycle.
-  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound, but their body FIR has no audible effect ([details](FORMAT.md#other-things-that-differ-between-pedals)).
+  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound subtly, like an EQ, but their body FIR has no audible effect ([details](FORMAT.md#other-things-that-differ-between-pedals)).
+  - A1X FOUR `BAGGSEQ`, `MDL_J45` and `Z_TRON`, cross-loaded with their original IDs (`0x02400030`, `0x144000a0`, `0x02800020`). All are listed, work, save in a patch and survive a power cycle. `MDL_J45` stays in `AG MODEL`.
+  - Refusing a file: `TS_BOOST.ZD2` is refused before any data is sent, and the loader says so.
   - Installing over USB from the web app.
   - Downloading `.ZD2` files from the web app.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
   - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
-  - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are flagged with a warning on MS+ targets.
-  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR has no audible effect here either.
+  - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic models get a note on MS+ targets.
+  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR has no audible effect here either. `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
   - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**

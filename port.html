@@ -314,7 +314,7 @@
       <div>
         <label class="field" for="targetGroup">Target Category</label>
         <select id="targetGroup"></select>
-        <div id="groupHint" class="hint">Keeps the original category if supported; auto-remaps unsupported ones (e.g. A1X <code>AG MODEL</code> → <code>FILTER</code>).</div>
+        <div id="groupHint" class="hint">Keeps the original category if supported; auto-remaps unsupported ones (e.g. A1X <code>AG MODEL</code> → <code>FILTER</code> on MS+).</div>
       </div>
     </div>
 
@@ -361,19 +361,19 @@
   </div>
 
   <div class="card note">
-    <strong>How cross-loading works:</strong> Zoom's FOUR and n-series pedals share the same TI C6000 <code>.ZD2</code> DSP format, so most effects only need their target header bitmask (<code>0x0C..0x1F</code>), category metadata (when moving e.g. A1X <code>AG MODEL</code> onto G1X FOUR), and a safe Effect ID updated. This tool shares local ID history with <a href="pedalize.html">Pedalize Effect</a> so downloaded IDs won't collide across either tool.<br><br>
+    <strong>How cross-loading works:</strong> Zoom's FOUR and n-series pedals share the same TI C6000 <code>.ZD2</code> DSP format, so most effects only need their target header bitmask (<code>0x0C..0x1F</code>), category metadata (when moving e.g. A1X <code>AG MODEL</code> onto MS+), and a safe Effect ID updated. This tool shares local ID history with <a href="pedalize.html">Pedalize Effect</a> so downloaded IDs won't collide across either tool.<br><br>
     <strong>Safety &amp; recovery:</strong> Always keep a full backup of your pedal before installing cross-loaded effects. Some G3n/G5n delays (&gt;3000 ms, non-<code>3S</code>) can exceed FOUR-series RAM, and effects with &gt;4 parameters without <code>1U</code> paging may not expose all knobs on single-screen pedals. If an Effect ID collides in <code>FLST_SEQ.ZT2</code>, categories will show <em>"Missing effect / Not found"</em>—uninstall that <code>.ZD2</code> and power-cycle to restore everything.<br><br>
     <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (binary inspection and code) and <strong>Claude</strong> (code review, fixes and tests), human hardware-tested on a Zoom G1X FOUR and MS-50G+. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool (<code>port_zd2.py</code>) on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
 
-<script src="zoom_midi.js?v=20261218j"></script>
+<script src="zoom_midi.js?v=20261219c"></script>
 <script>
 const {
   crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
   USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
   checkDisplayName, clickOnKey, checkZd2,
-  TARGETS, describeZd2Compatibility, isAlreadyCompatible,
+  TARGETS, describeZd2Compatibility, isAlreadyCompatible, idByte2Ok,
 } = ZoomMidi;
 
 const GROUPS = {
@@ -416,16 +416,16 @@ function defaultTargetGroup(origGroup, targetKey) {
 function suggestPortId(origId, targetGroup, targetKey, usedIds) {
   const origGroup = (origId >>> 24) & 0xFF;
   const origB2 = (origId >>> 16) & 0xFF;
-  const reqB2Zero = TARGETS[targetKey].requireB2Zero;
+  const b2Ok = idByte2Ok(origId, targetKey);
   const collides = Boolean(usedIds && usedIds.has(origId));
 
-  if (targetGroup === origGroup && (!reqB2Zero || origB2 === 0) && !collides) {
+  if (targetGroup === origGroup && b2Ok && !collides) {
     return { id: origId, reason: "kept original ID" };
   }
 
   const reasons = [];
   if (targetGroup !== origGroup) reasons.push("group remapped");
-  if (reqB2Zero && origB2 !== 0) reasons.push(`byte 2 was 0x${origB2.toString(16).padStart(2, "0")}`);
+  if (!b2Ok) reasons.push(`byte 2 was 0x${origB2.toString(16).padStart(2, "0")}`);
   if (collides) reasons.push("original ID collided");
 
   const base = (((targetGroup & 0xFF) << 24) | 0x00001000) >>> 0;
@@ -448,7 +448,8 @@ function compatibilityWarnings(raw, fileName, targetKey, compat) {
   const upper = fileName.toUpperCase();
   if (tgt.requiresZic) {
     if (raw[0x5F] === 0x14 || upper.startsWith("MDL_")) {
-      warns.push(`Acoustic resonance models (MDL_* / AG MODEL) are not compatible with ${tgt.label}. Non-resonance A1X/A1 FOUR effects (EQs, compressors, chorus, delays, reverbs) work.`);
+      const tested = targetKey === "ms50gp" ? "" : ` Not tested on ${tgt.label}.`;
+      warns.push(`A1X acoustic models (MDL_* / AG MODEL) install on the MS-50G+ and change the sound, the same as on the G1X FOUR, but their body FIR has no audible effect on either pedal.${tested}`);
     }
     if (raw[0x5F] === 0x05) {
       warns.push(`${tgt.label} has no standalone CABINET category (amps use bundled .ZIR cabs).`);
@@ -743,8 +744,9 @@ function buildPortedZd2(raw, origGroup, origId, origName, elfStart, targetKey, t
   if ((newId >>> 24) !== targetGroup) {
     throw new Error(`Effect ID top byte must match group 0x${targetGroup.toString(16).padStart(2, "0")}.`);
   }
-  if (tgt.requireB2Zero && (((newId >>> 16) & 0xFF) !== 0)) {
-    throw new Error(`Byte 2 of Effect ID must be 0x00 for ${tgt.label} visibility.`);
+  if (!idByte2Ok(newId, targetKey)) {
+    const allowed = tgt.idByte2.map(b => "0x" + b.toString(16).padStart(2, "0")).join(" or ");
+    throw new Error(`Byte 2 of Effect ID must be ${allowed} for ${tgt.label}.`);
   }
 
   const out = new Uint8Array(raw);
