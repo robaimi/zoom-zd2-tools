@@ -22,6 +22,7 @@ A ton of work exists for Zoom pedal hacking, and I want to properly credit where
 | Loading A1X FOUR effects on a G1X FOUR | Yes, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2/issues/21) did this in 2020, including the `MDL_` models |
 | Loading FOUR effects on MS+ pedals by changing the target to `0x90` | Yes, in [`zoom-zt2` issue 71](https://github.com/mungewell/zoom-zt2/issues/71) |
 | Writing `.ZIC` icons | Yes, `zoom-zt2` and Stomphacks both do this |
+| Finding an effect the pedal stored but won't list, over USB | Didn't find. It uses `zoom-zt2`'s display read: a hidden effect shows a blank name. See [TESTING.md](TESTING.md#name-check) |
 
 ## Expression pedal on a non-pedal effect
 
@@ -91,16 +92,16 @@ This is true of every stock file for those pedals. I checked 1,361 different eff
 
 Many MS+ effects have `0x90` at `0x0C`, which is the MS+ bit plus the G2 FOUR bit. On the MS-50G+ I tested `0x90` with bits `0x01` and `0x02` cleared.
 
-The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmodified with `0x02`, but with `0x01` the pedal stores it and doesn't list it. It doesn't need `0x10`: `PARAEQ2` and `BAGGSEQ` both have 0 there and work (tested, [issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
+The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmodified with `0x02`, but with `0x01` the pedal stores it and doesn't list it. It doesn't need `0x10` or `0x18`: `PARAEQ2`, `BAGGSEQ` and `ADVNR` have 0 at `0x10`, `ADVNR` has 0 at `0x18`, and all three work (tested, [issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
 
 ### Other things that differ between pedals
 
-- **Category:** the G1X FOUR has no `AG MODEL` category (`0x14`), which the A1X FOUR `MDL_` effects use. The guitar body models and the resonator (`MDL_RESO`) work on it after moving to another category (tested).
+- **Category:** the A1X FOUR `MDL_` effects use the `AG MODEL` category (`0x14`). On the G1X FOUR they install unmodified and are listed under `AG MODEL`, and the J-45 body resonance is audible (tested on `MDL_J45` and `MDL_314`). Copies moved to another category also work (tested on `MDL_RESO` and `MDL_J45`).
 - **Resonance models:** the same `MDL_` effects haven't worked on MS+ (tested on the MS-50G+).
-- **Effect ID:** the second pair of digits doesn't have to be zero. `0x02400030` works on the G1X FOUR and the MS-50G+ (tested). A few stock G1X FOUR effects use `80` or `ff` there. `a0`, which many A1X FOUR effects use, is untested on the G1X FOUR.
+- **Effect ID:** the second pair of digits doesn't have to be zero. `0x02400030` works on the G1X FOUR and the MS-50G+ (tested). A few stock G1X FOUR effects use `80` or `ff` there. `a0` works too: A1X FOUR `ADVNR` (`0x01a01000`) is listed and works on the G1X FOUR (tested).
 - **Icon:** MS+ pedals need a `.ZIC` file with the same name as the effect.
 - **Delay and reverb memory:** FOUR versions of long delays have `3S` in the filename. [The larger pedals' versions may not run.](https://github.com/mungewell/zoom-zt2/issues/39)
-- **Larger pedals' effects:** the G1X FOUR didn't store `TS_BOOST` from the G3n, with or without bit `0x02` (tested). I don't know why.
+- **Filename:** the G1X FOUR refuses to create a file named `TS_BOOST.ZD2` (from the G3n). The same bytes install as `TSBOOST2.ZD2`, and work once bit `0x02` is added (tested). I don't know why the name is refused.
 
 ## Effect IDs
 
