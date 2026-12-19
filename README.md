@@ -74,6 +74,8 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
   - A1X FOUR `PARAEQ2`, `BAGGSEQ` and `ADVNR`, installed unmodified (FW 2.00). All work and survive a power cycle.
   - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound subtly, like an EQ, but their body FIR has no audible effect ([details](FORMAT.md#other-things-that-differ-between-pedals)).
+  - A1X FOUR `BAGGSEQ`, `MDL_J45` and `Z_TRON`, cross-loaded with their original IDs (`0x02400030`, `0x144000a0`, `0x02800020`). All are listed, work, save in a patch and survive a power cycle. `MDL_J45` stays in `AG MODEL`.
+  - Refusing a file: `TS_BOOST.ZD2` is refused before any data is sent, and the loader says so.
   - Installing over USB from the web app.
   - Downloading `.ZD2` files from the web app.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.

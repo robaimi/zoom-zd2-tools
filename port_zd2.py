@@ -104,8 +104,8 @@ def check_source(raw: bytes, path: str) -> None:
 
 
 # Bitwise-OR target header flag masks relative to offset 0x0C (derived from stock corpora).
-# id_byte2: second Effect ID bytes the target accepts (None = any). G1X FOUR: 0x40 and 0xA0 are tested,
-# 0x80 and 0xFF are used by its stock effects. G1 FOUR is untested, so it keeps 0x00 only.
+# id_byte2: second Effect ID bytes the target accepts (None = any). G1X FOUR: 0x40, 0x80 and 0xA0 are
+# tested, and 0xFF is used by a stock effect. G1 FOUR is untested, so it keeps 0x00 only.
 TARGETS: dict[str, dict] = {
     "g1xfour": {
         "label": "G1X FOUR",
