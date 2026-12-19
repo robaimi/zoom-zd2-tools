@@ -5,7 +5,7 @@ Scripts, notes and browser pages for patching Zoom `.ZD2` effect files. Tested o
 I got a used G1X FOUR as a compact rig for lap steel and found that the volume pedal takes one of the five effect slots. I also wanted A1X FOUR acoustic effects on it for a fake dobro sound. These tools came out of that:
 
 - **Pedalize:** assign the expression pedal to one parameter of a non-pedal effect, and optionally lower its maximum. I use it to control `VOL` on `RACKCOMP`, so the compressor is also my volume pedal.
-- **Cross-Load:** run an effect from one Zoom pedal on another, such as an A1X FOUR acoustic resonance model on a G1X FOUR.
+- **Cross-Load:** run an effect from one Zoom pedal on another, such as an A1X FOUR effect on a G1X FOUR.
 - **Loader / Downloader:** back up, install and uninstall effects over USB.
 
 The firmware still allows only **one PEDAL-category effect per patch** and **one expression-controlled parameter per effect**.
@@ -73,13 +73,14 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
   - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
   - A1X FOUR `PARAEQ2`, `BAGGSEQ` and `ADVNR`, installed unmodified (FW 2.00). All work and survive a power cycle.
-  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). The J-45 body resonance is audible.
+  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound, but their body FIR has no audible effect ([details](FORMAT.md#other-things-that-differ-between-pedals)).
   - Installing over USB from the web app.
   - Downloading `.ZD2` files from the web app.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
   - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic resonance models are flagged with a warning on MS+ targets.
+  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR has no audible effect here either.
   - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**

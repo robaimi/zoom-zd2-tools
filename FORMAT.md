@@ -96,8 +96,9 @@ The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmod
 
 ### Other things that differ between pedals
 
-- **Category:** the A1X FOUR `MDL_` effects use the `AG MODEL` category (`0x14`). On the G1X FOUR they install unmodified and are listed under `AG MODEL`, and the J-45 body resonance is audible (tested on `MDL_J45` and `MDL_314`). Copies moved to another category also work (tested on `MDL_RESO` and `MDL_J45`).
-- **Resonance models:** the same `MDL_` effects haven't worked on MS+ (tested on the MS-50G+).
+- **Category:** the A1X FOUR `MDL_` effects use the `AG MODEL` category (`0x14`). On the G1X FOUR they install unmodified, are listed under `AG MODEL` and change the sound (tested on `MDL_J45` and `MDL_314`). Copies moved to another category also work (tested on `MDL_RESO` and `MDL_J45`).
+- **Acoustic models on MS+:** cross-loaded `MDL_J45` and `MDL_RESO` install on the MS-50G+ and change the sound, and `MDL_J45` sounds the same as on the G1X FOUR (tested).
+- **Body filter:** each `MDL_` effect has a 1,024-tap FIR table (`g_firCoe_*`) plus tables of ordinary (IIR) filter coefficients. Replacing the J-45's FIR table with a single impulse, moved about 21 ms from the stock table's peak, should cause an obvious doubling if the FIR runs. It sounded identical to the stock J-45 on both the G1X FOUR and the MS-50G+ (tested). An impulse at the peak also sounded identical on the MS-50G+. So on these pedals the FIR either doesn't run or doesn't reach the output, and the sound comes from the other filters and the EQ. I haven't compared this with an A1X FOUR.
 - **Effect ID:** the second pair of digits doesn't have to be zero. `0x02400030` works on the G1X FOUR and the MS-50G+ (tested). A few stock G1X FOUR effects use `80` or `ff` there. `a0` works too: A1X FOUR `ADVNR` (`0x01a01000`) is listed and works on the G1X FOUR (tested).
 - **Icon:** MS+ pedals need a `.ZIC` file with the same name as the effect.
 - **Delay and reverb memory:** FOUR versions of long delays have `3S` in the filename. [The larger pedals' versions may not run.](https://github.com/mungewell/zoom-zt2/issues/39)
