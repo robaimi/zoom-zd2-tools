@@ -73,8 +73,9 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
   - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
   - A1X FOUR `PARAEQ2`, `BAGGSEQ` and `ADVNR`, installed unmodified (FW 2.00). All work and survive a power cycle.
-  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound subtly, like an EQ, but their body FIR has no audible effect ([details](FORMAT.md#other-things-that-differ-between-pedals)).
+  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound subtly, because they mix their body FIR in at a low level ([details](FORMAT.md#other-things-that-differ-between-pedals)).
   - A1X FOUR `BAGGSEQ`, `MDL_J45` and `Z_TRON`, cross-loaded with their original IDs (`0x02400030`, `0x144000a0`, `0x02800020`). All are listed, work, save in a patch and survive a power cycle. `MDL_J45` stays in `AG MODEL`.
+  - A1X FOUR `MDL_D28`, `MDL_RESO` and `MDL_UPBS`, cross-loaded: recorded sweeps show that each model's body FIR runs at the level its file sets.
   - Refusing a file: `TS_BOOST.ZD2` is refused before any data is sent, and the loader says so.
   - Installing over USB from the web app.
   - Downloading `.ZD2` files from the web app.
@@ -82,7 +83,7 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic models get a note on MS+ targets.
-  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR has no audible effect here either. `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
+  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR runs here too (tested by ear with a modified `MDL_J45`). `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
   - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**

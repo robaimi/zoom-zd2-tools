@@ -66,7 +66,7 @@ test("the MDL_* warning on MS+ gives the tested result", () => {
   for (const [t, untested] of [["ms50gp", false], ["ms60bp", true], ["ms70cdrp", true]]) {
     const [w, ...rest] = port(0x144000a0, t).warnings;
     assert.equal(rest.length, 0);
-    assert.match(w, /install on the MS-50G\+ and change the sound.*body FIR has no audible effect on either pedal/);
+    assert.match(w, /work on the MS-50G\+, including their body FIR\. Most mix it in below the direct sound/);
     assert.equal(/Not tested on/.test(w), untested);
   }
   assert.deepEqual(port(0x144000a0, "g1xfour").warnings, []);

@@ -449,7 +449,7 @@ function compatibilityWarnings(raw, fileName, targetKey, compat) {
   if (tgt.requiresZic) {
     if (raw[0x5F] === 0x14 || upper.startsWith("MDL_")) {
       const tested = targetKey === "ms50gp" ? "" : ` Not tested on ${tgt.label}.`;
-      warns.push(`A1X acoustic models (MDL_* / AG MODEL) install on the MS-50G+ and change the sound, the same as on the G1X FOUR, but their body FIR has no audible effect on either pedal.${tested}`);
+      warns.push(`A1X acoustic models (MDL_* / AG MODEL) work on the MS-50G+, including their body FIR. Most mix it in below the direct sound, so the change can be subtle.${tested}`);
     }
     if (raw[0x5F] === 0x05) {
       warns.push(`${tgt.label} has no standalone CABINET category (amps use bundled .ZIR cabs).`);

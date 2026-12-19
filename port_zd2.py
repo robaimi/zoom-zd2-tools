@@ -410,8 +410,8 @@ def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[s
         if grp == 0x14 or upper.startswith("MDL_"):
             tested = "" if target_key == "ms50gp" else f" Not tested on {tgt['label']}."
             warns.append(
-                "A1X acoustic models (MDL_* / AG MODEL) install on the MS-50G+ and change the sound, the same as on "
-                f"the G1X FOUR, but their body FIR has no audible effect on either pedal.{tested}"
+                "A1X acoustic models (MDL_* / AG MODEL) work on the MS-50G+, including their body FIR. "
+                f"Most mix it in below the direct sound, so the change can be subtle.{tested}"
             )
         if grp == 0x05:
             warns.append(

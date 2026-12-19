@@ -84,7 +84,7 @@ class G1xFourIds(unittest.TestCase):
 
     def test_ms_plus_acoustic_warning(self):
         res, _ = self.port(0x144000A0, "--target", "ms50gp")
-        self.assertIn("change the sound", res.stderr)
+        self.assertIn("including their body FIR", res.stderr)
         self.assertNotIn("not supported", res.stderr)
 
 

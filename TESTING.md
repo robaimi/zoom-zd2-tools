@@ -45,6 +45,7 @@ Step 2 changes the current patch, so only do this with autosave off. The command
 - The G1X FOUR refuses to create a file named `TS_BOOST.ZD2`. The loader stops there and says the pedal refused the file. Rename it.
 - A display name doesn't identify an effect. Two installed effects can both show `J-45`. The pedal goes by Effect ID.
 - Some differences are too small to hear reliably. `MDL_314` is one. Test with an effect whose change is obvious.
+- Hearing no difference doesn't prove that something isn't running. In #4 the J-45's body FIR was judged dead by ear, but it was only quiet. Check its level in the file first, or record a sweep through the pedal and compare.
 
 ## Notes for an AI agent
 
