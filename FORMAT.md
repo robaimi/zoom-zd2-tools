@@ -33,7 +33,7 @@ An effect's `DATA` block holds an ELF file with a table of 56-byte parameter rec
 | --- | --- |
 | `+0x0C` | Maximum |
 | `+0x10` | Default |
-| `+0x14` | Unknown. I keep it at or below the maximum. It may be where tempo-synced values start: on `Rate`, `Speed` and `Time` it is usually 28 or 15 below the maximum in stock files |
+| `+0x14` | Unknown. I keep it at or below the maximum. On `Rate`, `Speed` and `Time` it is usually 28 or 15 below the maximum in stock files. On `TREMOLO` `Rate` it is 100, where the knob changes to note values. Lowering it to 50 didn't change the knob or pedal range (tested) |
 | `+0x30` | Flags. Bit `0x40` means the expression pedal controls it |
 
 In stock files, bit `0x40` matches the `"pedal"` setting in Zoom's own parameter text on all 6,197 parameters I could read, across 24 models. No stock effect has it on more than one parameter.
@@ -51,7 +51,7 @@ To convert an effect:
 
 No stock `PEDAL` effect uses an ID from `0x0B001000` to `0x0B007FFF`, so that range is safe from clashes with them.
 
-Steps 1 and 2 are both needed: the flag did nothing on an effect left in `FILTER`. I haven't tested whether step 4 is needed.
+Steps 1 and 2 are both needed: the flag did nothing on an effect left in `FILTER`. Step 4 isn't needed on the G1X FOUR: `RACKCOMP` `VOL` worked the same with `false` in both. I still set it to match Zoom's files.
 
 To limit the pedal's range, lower the maximum at `+0x0C`, and lower `+0x10` and `+0x14` if they are now above it. Tested with `LOWPASSF` `BAL` capped at 30. Don't raise the maximum: the effect's lookup tables are a fixed size.
 
@@ -62,6 +62,7 @@ Tested on the G1X FOUR:
 - Only one `PEDAL` effect per patch. A second one is dropped, even if it is written into the patch file.
 - Only one pedal parameter per effect. If several have bit `0x40`, only the first one is controlled.
 - The knob / slider on the screen doesn't move with the pedal. If you then turn the knob, the value jumps to what's on the screen.
+- On `TREMOLO` `Rate`, the pedal covers 0 to 100 but not the note values above that. The knob reaches both.
 
 ## Loading effects on another pedal
 
@@ -88,15 +89,18 @@ This is true of every stock file for those pedals. I checked 1,361 different eff
 
 `0x10` is also set on every MS-50G+, MS-70CDR+, MS-80IR+ and MS-200D+ effect, and `0x14` on every MS-60B+ effect.
 
-Many MS+ effects have `0x90` at `0x0C`, which is the MS+ bit plus the G2 FOUR bit. On the MS-50G+ I tested `0x90` with bits `0x01` and `0x02` cleared. I don't know whether the G1X FOUR needs any of these flags ([issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
+Many MS+ effects have `0x90` at `0x0C`, which is the MS+ bit plus the G2 FOUR bit. On the MS-50G+ I tested `0x90` with bits `0x01` and `0x02` cleared.
+
+The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmodified with `0x02`, but with `0x01` the pedal stores it and doesn't list it. It doesn't need `0x10`: `PARAEQ2` and `BAGGSEQ` both have 0 there and work (tested, [issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
 
 ### Other things that differ between pedals
 
 - **Category:** the G1X FOUR has no `AG MODEL` category (`0x14`), which the A1X FOUR `MDL_` effects use. The guitar body models and the resonator (`MDL_RESO`) work on it after moving to another category (tested).
 - **Resonance models:** the same `MDL_` effects haven't worked on MS+ (tested on the MS-50G+).
-- **Effect ID:** for the G1X FOUR I keep the second pair of digits at zero, as in `0x0200xxxx`. The MS-50G+ accepted `0x02400030` (tested).
+- **Effect ID:** the second pair of digits doesn't have to be zero. `0x02400030` works on the G1X FOUR and the MS-50G+ (tested). A few stock G1X FOUR effects use `80` or `ff` there. `a0`, which many A1X FOUR effects use, is untested on the G1X FOUR.
 - **Icon:** MS+ pedals need a `.ZIC` file with the same name as the effect.
 - **Delay and reverb memory:** FOUR versions of long delays have `3S` in the filename. [The larger pedals' versions may not run.](https://github.com/mungewell/zoom-zt2/issues/39)
+- **Larger pedals' effects:** the G1X FOUR didn't store `TS_BOOST` from the G3n, with or without bit `0x02` (tested). I don't know why.
 
 ## Effect IDs
 
