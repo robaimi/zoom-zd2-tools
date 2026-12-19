@@ -166,6 +166,16 @@ test("G1 FOUR keeps the stricter prompt", () => {
   assert.equal(Z.installWarning(b, 0x14, 0x14001234, "g1four"), "unmarked");
 });
 
+test("result codes are read from 60 03 replies only", () => {
+  const hex = (s) => Uint8Array.from(s.split(" "), x => parseInt(x, 16));
+  // Recorded from a G1X FOUR, FW 2.00, except the -1, which is built from the decoded value.
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 00 00 00 00 00")), 0);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 7a 7f 7f 7f 0f")), -6);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 03 7f 7f 7f 7f 0f")), -1);
+  assert.equal(Z.replyStatus(hex("52 00 6e 60 04 25 00 00 17 7f 7f 7f 7f 0f")), 0); // data that looks like a code
+  assert.equal(Z.replyStatus(hex("52 00 6e 00 00")), 0);
+});
+
 test("a refused create stops before any data is sent", async () => {
   for (const via of ["direct", "result"]) {
     const p = makePedal(STOCK).connect();

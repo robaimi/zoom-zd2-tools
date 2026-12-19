@@ -65,7 +65,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
 - `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match. `KNOWN_ZOOM_FILES` lives in `zoom_midi.js` and both CLIs; a test checks they match.
 
-- `fileUpload()` must stop at the first refused reply: the last five bytes of a reply to the create, data or `0x05` step, 7 bits each, are a signed 32-bit code, and a negative one is a refusal (`replyStatus()`). The position comes from `fileCheck()` and has not been compared with a raw capture yet. Don't check the delete step, which answers with an error when there is no old copy.
+- `fileUpload()` must stop at the first refused reply: a reply to the create, data or `0x05` step of `52 00 6E 60 03` plus five 7-bit bytes (lowest first) is a signed 32-bit code, and a negative one is a refusal (`replyStatus()`). Seen on G1X FOUR FW 2.00: 0 for OK, -6 for looking up a missing file. `60 04` replies carry data, so don't read a code from them. Don't check the delete step, which answers with an error when there is no old copy.
 - `installWarning()` decides when the loader asks about compatibility. On the G1X FOUR only a missing bit `0x02` at `0x0C` counts. Don't add `0x10`, the second ID byte or `AG MODEL`.
 
 ## Testing & Repo Hygiene

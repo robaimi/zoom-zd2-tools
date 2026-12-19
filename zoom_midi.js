@@ -149,11 +149,12 @@
     ) >>> 0;
   }
 
-  // Result code in a file-transfer reply: the last five bytes, 7 bits each, lowest first, as a signed 32-bit
-  // number, where fileCheck() also looks. 0 is OK. The G1X FOUR answers -1 when it refuses to create a file.
+  // Result code in a file-transfer reply: 52 00 6E 60 03, then a signed 32-bit number as five 7-bit bytes,
+  // lowest first. 0 is OK. Seen on G1X FOUR: -6 looking up a missing file, -1 refusing to create one.
+  // Other replies (60 04) carry data, not a code.
   function replyStatus(p) {
-    if (p.length < 10 || p[0] !== 0x52 || p[2] !== 0x6E || p[3] !== 0x60) return 0;
-    return decodeCrc5(p, p.length - 5) | 0;
+    if (p.length !== 10 || p[0] !== 0x52 || p[2] !== 0x6E || p[3] !== 0x60 || p[4] !== 0x03) return 0;
+    return decodeCrc5(p, 5) | 0;
   }
 
   // FLST_SEQ.ZT2 parser & builder (exact 8502-byte structure matching zoomzt2.py)
@@ -1494,6 +1495,7 @@
     unpack7,
     encodeCrc5,
     decodeCrc5,
+    replyStatus,
     parseFlstZt2,
     validateFlst,
     buildFlstZt2,

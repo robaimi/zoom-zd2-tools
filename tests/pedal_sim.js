@@ -5,7 +5,7 @@ require("../zoom_midi.js");
 const Z = globalThis.ZoomMidi;
 const HEAD = [0x52, 0x00, 0x6E, 0x60];
 const OK = [...HEAD, 4, 0, 0, 0, 0, 0];
-const REFUSED = [...HEAD, 4, 0x7F, 0x7F, 0x7F, 0x7F, 0x0F]; // -1. The G1X FOUR's code is known, the rest of its reply isn't.
+const REFUSED = [...HEAD, 3, 0x7F, 0x7F, 0x7F, 0x7F, 0x0F]; // -1
 const b128 = (n) => [0, 1, 2, 3, 4].map(i => Math.floor(n / 128 ** i) % 128);
 
 class PedalSim {
