@@ -423,8 +423,9 @@ def compatibility_warnings(raw: bytes, filename: str, target_key: str) -> list[s
             )
     if tgt["single_screen"]:
         n_params = parse_prme_param_count(raw)
-        if n_params > 4 and "1U" not in upper:
-            warns.append(f"Has {n_params} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on {tgt['label']}.")
+        screens = raw[0x58]  # knob screens, 4 knobs each
+        if n_params > screens * 4:
+            warns.append(f"Has {n_params} knobs, but its header (0x58 = {screens}) only makes room for {screens * 4}. The rest may not show on {tgt['label']}.")
         is_big_origin = bool(raw[0x0C] & 0x01) and not bool(raw[0x0C] & 0x02)
         if is_big_origin and grp in (0x08, 0x09) and "3S" not in upper:
             warns.append(f"Delay/reverb from a G3n/G5n/B3n without '3S' in filename may exceed {tgt['label']} RAM.")

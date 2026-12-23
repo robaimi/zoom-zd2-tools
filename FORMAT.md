@@ -7,7 +7,7 @@ How I know each thing:
 - **Tested:** done on a real pedal. The pedals are a G1X FOUR and an MS-50G+ (firmware 1.40).
 - **Stock files:** a pattern seen in Zoom's own files, not tested separately on a pedal.
 
-Gemini did most of the file inspection, and Claude helped check files and helped me draft this page. I did the pedal tests by hand.
+Gemini did most of the file inspection, and Claude helped check files and helped me draft this page. I ran or approved the pedal tests and did the listening. AI tools ran the recorded sweeps.
 
 ## Existing work
 
@@ -21,6 +21,7 @@ A ton of work exists for Zoom pedal hacking, and I want to properly credit where
 | `0x10`, `0x12` and `0x14` look like guitar, acoustic and bass flags | [Stomphacks](https://github.com/thammer/stomphacks/blob/main/docs/zd2-format.md) documents the fields, lists their purpose as unknown |
 | Loading A1X FOUR effects on a G1X FOUR | Yes, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2/issues/21) did this in 2020, including the `MDL_` models |
 | Loading FOUR effects on MS+ pedals by changing the target to `0x90` | Yes, in [`zoom-zt2` issue 71](https://github.com/mungewell/zoom-zt2/issues/71) |
+| `0x58` sets the number of knob screens | [Stomphacks](https://github.com/thammer/stomphacks/blob/main/docs/zd2-format.md) documents the byte, lists its meaning as unknown |
 | Writing `.ZIC` icons | Yes, `zoom-zt2` and Stomphacks both do this |
 | Finding an effect the pedal stored but won't list, over USB | Didn't find. It uses `zoom-zt2`'s display read: a hidden effect shows a blank name. See [TESTING.md](TESTING.md#name-check) |
 
@@ -94,13 +95,22 @@ Many MS+ effects have `0x90` at `0x0C`, which is the MS+ bit plus the G2 FOUR bi
 
 The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmodified with `0x02`, but with `0x01` the pedal stores it and doesn't list it. It doesn't need `0x10` or `0x18`: `PARAEQ2`, `BAGGSEQ` and `ADVNR` have 0 at `0x10`, `ADVNR` has 0 at `0x18`, and all three work (tested, [issue #4](https://github.com/robaimi/zoom-zd2-tools/issues/4)).
 
+### Knob screens
+
+`0x58` is the number of knob screens, with 4 knobs each.
+
+- **Stock files:** I checked 332 different FOUR and n-series effects. It is 2 on every one with more than 4 knobs and 1 on the rest.
+- **G1X FOUR (tested):** an 8-knob effect shows only its first 4 knobs with 1 there, and all 8 with 2. With 3 it shows 12 knobs, as 4 pages of 3. With 4 the pedal says `PROCESS OVERFLOW`. Extra screens don't use up effect slots.
+- **MS-50G+ (tested):** the byte doesn't limit the knobs. A 12-knob effect with 1 there shows all 12.
+- **`1U` in the filename** doesn't change the number of screens (tested on the G1X FOUR). `zoom-zt2` [explains the naming](https://github.com/mungewell/zoom-zt2#readme).
+
 ### Other things that differ between pedals
 
 - **Category:** the A1X FOUR `MDL_` effects use the `AG MODEL` category (`0x14`). On the G1X FOUR they install unmodified, are listed under `AG MODEL` and change the sound (tested on `MDL_J45` and `MDL_314`). The J-45's change is subtle and sounds like EQ when switched against bypass. Copies moved to another category also work (tested on `MDL_RESO` and `MDL_J45`).
 - **Acoustic models on MS+:** cross-loaded `MDL_J45` and `MDL_RESO` install on the MS-50G+ and change the sound, and `MDL_J45` sounds the same as on the G1X FOUR (tested).
 - **Body filter:** each `MDL_` effect has a 1,024-tap FIR table (`g_firCoe_*`) plus tables of ordinary (IIR) filter coefficients. An earlier version of this page said the FIR has no effect on these pedals. That was wrong: it runs on both.
   - **G1X FOUR:** recorded sweeps through `MDL_D28`, `MDL_RESO` and `MDL_UPBS` each contain that model's own FIR, and not the others', at the level its file sets (tested).
-  - **MS-50G+:** a J-45 with every path except the FIR turned off still passes sound (tested by ear, not recorded).
+  - **MS-50G+:** recorded sweeps through `MDL_J45` and `MDL_RESO`, stock and with the direct path turned off, contain that model's own FIR and not the other's, at about the level its file sets (tested).
   - **Why it's easy to miss:** the output is `0.2 x a x FIR + b x the direct path`, with `a` and `b` stored in each file. From the files, 27 of the 28 models mix the FIR below the direct path between 500 and 4,000 Hz. The J-45 is the quietest, about 10 dB below. I had replaced the J-45's FIR with a single impulse, heard no difference, and took that to mean it wasn't running.
   - **Not tested:** how these effects compare with an A1X FOUR.
 - **Effect ID:** the second pair of digits doesn't have to be zero. `0x02400030` works on the G1X FOUR and the MS-50G+ (tested). A few stock G1X FOUR effects use `80` or `ff` there. `a0` works too: A1X FOUR `ADVNR` (`0x01a01000`) is listed and works on the G1X FOUR (tested). So does `80`: cross-loaded A1X FOUR `Z_TRON` (`0x02800020`) is listed, works and survives a power cycle (tested).

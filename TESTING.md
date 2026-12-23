@@ -22,7 +22,8 @@ How to test an effect on a real pedal without losing patches or effects. Written
 2. Check the effect is listed: find it on the pedal, or use the name check below.
 3. Listen, with the settings written down. Compare against an unmodified file at the same settings.
 4. For results you want to keep, also test saving the patch and power-cycling.
-5. Uninstall what you don't need. Flash is small: about 27 KB per acoustic model.
+5. If you record, record the bypass first, right after installing, and again at the end. If the two differ in level, a volume or EQ knob probably got bumped. Write down the pedal's own volume and EQ settings too.
+6. Uninstall what you don't need. Flash is small: about 27 KB per acoustic model.
 
 Installing reloads the pedal's saved patch, so unsaved edits are lost.
 
@@ -32,7 +33,7 @@ This finds an effect that the pedal stored but won't list, without scrolling thr
 
 1. Turn editor mode on: `F0 52 00 6E 50 F7`. In PC mode, which the loader uses for file transfers, the display read returns no text.
 2. Load the effect into a slot of the empty patch: `F0 52 00 6E 64 03 00 <slot> 01 <id> F7`, where `<id>` is the 32-bit Effect ID split into five 7-bit bytes, lowest first.
-3. Read the display: `F0 52 00 6E 64 02 <first screen> <last screen> 00 F7`.
+3. Read the display: `F0 52 00 6E 64 02 <first screen> <last screen> 00 F7`. On the G1X FOUR, ask for screens 0 to 5. It doesn't answer 0 to 9.
 4. The reply (`64 01`) holds the display text: the effect's name, then its parameter names and values. `zoom-zt2`'s `decode_screens.py` decodes the full records.
 5. Clear the slot by loading Effect ID `0`, then turn editor mode off: `F0 52 00 6E 51 F7`.
 

@@ -83,7 +83,7 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
   - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
 - **Verified on hardware (Zoom MS-50G+, FW 1.40):**
   - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic models get a note on MS+ targets.
-  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Their body FIR runs here too (tested by ear with a modified `MDL_J45`). `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
+  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Recorded sweeps show that each one's body FIR runs here too, at about the level its file sets. `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
   - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
   - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
 - **Confirmed G1X FOUR firmware limits & gotchas:**
@@ -107,4 +107,4 @@ The tests use synthetic `.ZD2` files and a simulated pedal. They need no Zoom bi
 
 - **Credits:** [`mungewell/zoom-zt2`](https://github.com/mungewell/zoom-zt2) for Zoom `.ZD2` upload tooling and format research, [Comet Flower Labs](https://github.com/Comet-Flower-Labs) for documenting the 56-byte ELF parameter table, and [Stomphacks](https://github.com/thammer/stomphacks) for MS+ format documentation.
 - **License:** Licensed under [0BSD (BSD Zero Clause)](LICENSE) — no attribution needed.
-- **AI Disclosure:** Built with **Gemini** (binary inspection and code) and **Claude** (code review, fixes and tests), human hardware-tested on a Zoom G1X FOUR and MS-50G+.
+- **AI Disclosure:** Built with **Gemini** (binary inspection and code) and **Claude** (code review, fixes and tests), tested on a Zoom G1X FOUR and MS-50G+. I ran or approved the pedal tests and did the listening. AI tools ran the recorded sweeps.

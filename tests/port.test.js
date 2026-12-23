@@ -72,6 +72,29 @@ test("the MDL_* warning on MS+ gives the tested result", () => {
   assert.deepEqual(port(0x144000a0, "g1xfour").warnings, []);
 });
 
+test("the knob screen warning goes by 0x58, not the filename, in port.html and port_zd2.py", () => {
+  const file = (knobs, screens) => {
+    const text = JSON.stringify({ Parameters: Array.from({ length: knobs }, (_, i) => ({ name: `K${i}` })) });
+    const b = new Uint8Array(0x88 + text.length + 16);
+    b.set(a1xZd2(0x02000071).subarray(0, 0x80));
+    b[0x58] = screens;
+    Z.writeAscii(b, 0x80, 4, "PRME");
+    Z.writeU32(b, 0x84, text.length);
+    Z.writeAscii(b, 0x88, text.length, text);
+    return b;
+  };
+  // knobs, screens, filename, target, warns
+  const cases = [[4, 1, "X.ZD2", "g1xfour", false], [8, 2, "X.ZD2", "g1xfour", false], [12, 3, "X.ZD2", "g1xfour", false],
+    [8, 1, "X.ZD2", "g1xfour", true], [8, 1, "X1U.ZD2", "g1xfour", true], [9, 2, "X.ZD2", "g1xfour", true],
+    [12, 1, "X.ZD2", "ms50gp", false]];
+  const js = cases.map(([k, s, name, t]) => page.compatibilityWarnings(file(k, s), name, t, null));
+  cases.forEach((c, i) => assert.equal(js[i].some(w => /0x58/.test(w)), c[4], c.join()));
+  const py = `import base64, json, sys, port_zd2 as p
+print(json.dumps([p.compatibility_warnings(base64.b64decode(b), n, t) for b, n, t in json.load(sys.stdin)]))`;
+  const input = JSON.stringify(cases.map(([k, s, name, t]) => [Buffer.from(file(k, s)).toString("base64"), name, t]));
+  assert.deepEqual(js, JSON.parse(execFileSync("python3", ["-B", "-c", py], { cwd: path.join(__dirname, ".."), input })));
+});
+
 test("port.html and port_zd2.py write the same bytes and pick the same ID, reason and MDL_* warning", () => {
   const cases = [];
   for (const id of [0x02000071, 0x02400030, 0x01a01000, 0x02080010, 0x144000a0, 0x0b400010]) {
