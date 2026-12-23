@@ -20,24 +20,35 @@ If you maintain a Zoom tool, take anything useful here. I'd rather see it in an 
 
 The code is AI-written, so check a project's policy before contributing any of it there. `zoom-zt2`, for one, [doesn't accept AI-generated code](https://github.com/mungewell/zoom-zt2/blob/master/ai.md).
 
-## Tools Included
+## Tools
 
-The CLIs need Python 3.9 or later and nothing else.
+The command-line versions need Python 3.9 or later and nothing else. The browser versions can save the new file or install it over USB.
 
-1. **Pedalize Effect (`pedalize.html`) & CLI (`pedalize_zd2.py`)** — Convert a `.ZD2` effect to the `PEDAL` category so the expression pedal sweeps one of its parameters (with optional toe-down ceiling). Download the patched file or install it directly to your pedal over USB.
-   ```sh
-   python3 pedalize_zd2.py RACKCOMP.ZD2
-   python3 pedalize_zd2.py RACKCOMP.ZD2 --list
-   python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
-   ```
-2. **Cross-Load Effect (`port.html`) & CLI (`port_zd2.py`)** — Adapt a `.ZD2` effect from one compatible Zoom pedal (e.g. A1X FOUR, B3n, G3Xn, G5n) to run on another (e.g. G1X FOUR or MS-50G+ / MS-60B+ / MS-70CDR+), remapping unsupported categories, avoiding Effect ID collisions, and auto-generating labeled 2,600-byte `.ZIC` icons for MS+ targets. Download the adapted file(s) or install directly over USB.
-   ```sh
-   python3 port_zd2.py AG_PUSL.ZD2
-   python3 port_zd2.py BAGGSEQ.ZD2 --target ms50gp
-   python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUS_G.ZD2
-   ```
-   The CLI never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
-3. **Effect Loader / Downloader (`loader.html`)** — Connect a Zoom G1X FOUR, FOUR / n-series, or MS-50G+ / MS+ pedal over USB WebMIDI in Chrome, Edge, or Opera to inspect installed effects and sizes, back up and restore `FLST_SEQ.ZT2`, download `.ZD2` (plus `.ZIC`/`.ZIR` on MS+) files, or install and uninstall effects.
+### Pedalize (`pedalize.html`, `pedalize_zd2.py`)
+
+Moves an effect to the `PEDAL` category and puts one parameter on the expression pedal.
+
+```sh
+python3 pedalize_zd2.py RACKCOMP.ZD2
+python3 pedalize_zd2.py RACKCOMP.ZD2 --list
+python3 pedalize_zd2.py RACKCOMP.ZD2 -p VOL --max 70 -n "PDL RComp" --id 0x0b0001f0 -o PDL_RCMP.ZD2
+```
+
+### Cross-Load (`port.html`, `port_zd2.py`)
+
+Sets the target pedal's flags, moves the effect if that pedal doesn't have its category, and picks a new Effect ID if needed. For MS+ pedals it also makes the `.ZIC` icon.
+
+```sh
+python3 port_zd2.py AG_PUSL.ZD2
+python3 port_zd2.py BAGGSEQ.ZD2 --target ms50gp
+python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.ZT2 -o AG_PUS_G.ZD2
+```
+
+The command-line version never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
+
+### Loader / Downloader (`loader.html`)
+
+Lists the effects on the pedal and their sizes, installs, downloads and uninstalls them, and backs up and restores the effect index (`FLST_SEQ.ZT2`). Needs Chrome, Edge or Opera.
 
 ## Back Up First
 
@@ -64,35 +75,30 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
 - **File checks:** a `.ZD2` is refused before it is installed, pedalized or cross-loaded if its header length isn't 120, its data blocks don't end where they should, or its checksum is wrong. The error says which. Correctly built DIY effects pass.
 - **Known Zoom files:** ten stock files shipped with a checksum that doesn't match. They are recognized by name, size and contents, and installed unchanged. If another unmodified Zoom file is refused, please open an issue.
 - **DIY effects:** no check can tell whether an effect's code will crash. If a saved patch contains one that does, the pedal may not start. Turn autosave off and try new effects in an unsaved patch. [Stomphacks' safety notes](https://github.com/thammer/stomphacks/blob/main/SAFETY.md) explain the risks.
-- **Saving a file to install later:** Pedalize picks an ID in `0x0b001000`-`0x0b007fff`. Cross-Load keeps the original ID when the target accepts it, otherwise it picks one in `0x<grp>001000`-`0x<grp>007fff`. Cross-loading an effect again can give it a different ID than an older version did. Patches saved with the old copy then show it as missing, so keep the old file if you use it in patches. To check for clashes, give it the destination's `FLST_SEQ.ZT2` (the **Effect ID** section in the web apps, `--flst` in the CLIs).
+- **Saving a file to install later:** Pedalize picks an ID in `0x0b001000`-`0x0b007fff`. Cross-Load keeps the original ID if the target accepts it, otherwise it picks one in `0x<grp>001000`-`0x<grp>007fff`. To check for clashes, give it the destination's `FLST_SEQ.ZT2` (**Effect ID** in the web apps, `--flst` on the command line).
+- **Cross-loading an effect again:** a newer version of the tool can give it a different ID. Patches saved with the old copy then show it as missing, so keep the old file if you use it in patches.
 
-## Hardware Verification Status
+## Tested on Hardware
 
-- **Verified on hardware (Zoom G1X FOUR):**
-  - `RACKCOMP.ZD2` patched to `PDL RComp` (`0x0b0001f0`) with the expression pedal bound to `VOL` (parameter **slot 4 of 4**, range `0–100`). `VOL` sweeps cleanly while `THRSH`, `Ratio`, and `ATTCK` remain editable.
-  - `LOWPASSF.ZD2` patched to `PDL LPF` (`0x0b0001c0`) with the expression pedal bound to `FREQ` (parameter **slot 1 of 4**, non-volume) and separately to `BAL` (parameter **slot 4 of 4**, including lowering `--max 30` to cap both the toe-down sweep and knob ceiling at `30`). Both sweep cleanly in audio (the LCD knob value does not animate during pedal movement).
-  - A1X FOUR `MDL_RESO` (acoustic resonance), cross-loaded into a different category.
-  - A1X FOUR `PARAEQ2`, `BAGGSEQ` and `ADVNR`, installed unmodified (FW 2.00). All work and survive a power cycle.
-  - A1X FOUR `MDL_J45` and `MDL_314`, installed unmodified in `AG MODEL` (FW 2.00). They change the sound subtly, because they mix their body FIR in at a low level ([details](FORMAT.md#other-things-that-differ-between-pedals)).
-  - A1X FOUR `BAGGSEQ`, `MDL_J45` and `Z_TRON`, cross-loaded with their original IDs (`0x02400030`, `0x144000a0`, `0x02800020`). All are listed, work, save in a patch and survive a power cycle. `MDL_J45` stays in `AG MODEL`.
-  - A1X FOUR `MDL_D28`, `MDL_RESO` and `MDL_UPBS`, cross-loaded: recorded sweeps show that each model's body FIR runs at the level its file sets.
-  - Refusing a file: `TS_BOOST.ZD2` is refused before any data is sent, and the loader says so.
-  - Installing over USB from the web app.
-  - Downloading `.ZD2` files from the web app.
-  - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
-  - Uninstalling `CHRM_WAH`, a known Zoom file whose checksum doesn't match, and reinstalling it unchanged (FW 2.00). It works, saves in a patch and survives power cycles.
-- **Verified on hardware (Zoom MS-50G+, FW 1.40):**
-  - Reading `FLST_SEQ.ZT2` + flash sizes, downloading `.ZD2` + companion `.ZIC` / `.ZIR` files, and cross-loading non-resonance A1X FOUR effects (`BAGGSEQ.ZD2` with `0x0C = 0x90` and procedurally generated 2,600-byte `BAGGSEQ.ZIC` icon) directly over WebMIDI. A1X `MDL_*` acoustic models get a note on MS+ targets.
-  - A1X FOUR `MDL_J45` and `MDL_RESO`, cross-loaded: they install and change the sound, as on the G1X FOUR. Recorded sweeps show that each one's body FIR runs here too, at about the level its file sets. `MDL_J45` was installed again with its generated `.ZIC` after the refused-upload check was added.
-  - Uninstalling an effect and reinstalling it with its `.ZIC` from the web app, repeated with `EXCITER` after the file checks were added.
-  - Restoring `FLST_SEQ.ZT2` from the web app: the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read.
-- **Confirmed G1X FOUR firmware limits & gotchas:**
-  - **PEDAL category (`0x0b`) is required:** flagging a parameter in another category (tested in `0x02` `FILTER`) does not route the expression pedal.
-  - **One PEDAL-category effect per patch:** the firmware enforces one `0x0b` effect per patch and silently drops a second one even if forced into a `.zptc`.
-  - **One parameter per effect:** if multiple parameters have bit `0x40` set, the firmware only sweeps the first flagged parameter.
-  - **Effect IDs must be unique:** colliding with an existing ID in `FLST_SEQ.ZT2` breaks the pedal's effect index until the duplicate is uninstalled.
-- **Restore limits:** the unreadable index was simulated in the browser on both pedals. Restoring over an index that is really damaged has not been tested.
-- **Not yet tested on hardware:** G1 FOUR, B1 FOUR, B1X FOUR, A1 FOUR, A1X FOUR, G3n, G3Xn, G5n, B3n, MS-60B+, MS-70CDR+. If you test another effect or pedal, please open an Issue with what worked (or didn't).
+[FORMAT.md](FORMAT.md) has the details, including the [expression pedal limits](FORMAT.md#firmware-limits).
+
+**G1X FOUR** (FW 2.00 where noted)
+
+- **Pedalize:** `RACKCOMP` `VOL`, and `LOWPASSF` `FREQ` and `BAL`, including `BAL` with its maximum lowered to 30. All sweep smoothly. The other `RACKCOMP` knobs still work.
+- **Unmodified A1X FOUR effects (FW 2.00):** `PARAEQ2`, `BAGGSEQ` and `ADVNR` work and survive a power cycle. `MDL_J45` and `MDL_314` work in `AG MODEL`, but the change is subtle ([why](FORMAT.md#other-things-that-differ-between-pedals)).
+- **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `Z_TRON` with their original IDs work, save in a patch and survive a power cycle. `MDL_RESO` works in another category.
+- **Acoustic models:** recorded sweeps through `MDL_D28`, `MDL_RESO` and `MDL_UPBS` show each body FIR running at the level its file sets.
+- **Loader:** installing, downloading, and uninstalling and reinstalling `CHRM_WAH`, a known Zoom file with a wrong checksum (FW 2.00). The pedal refuses the filename `TS_BOOST.ZD2`, and the loader stops and says so.
+
+**MS-50G+ (FW 1.40)**
+
+- **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `MDL_RESO` with generated icons.
+- **Acoustic models:** recorded sweeps through `MDL_J45` and `MDL_RESO` show each body FIR running at about the level its file sets.
+- **Loader:** reading the index and sizes, downloading `.ZD2`, `.ZIC` and `.ZIR` files, and uninstalling and reinstalling an effect with its icon.
+
+**Restoring the index, both pedals:** the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read. The unreadable index was simulated in the browser. A really damaged one hasn't been tested.
+
+**Not tested:** G1 FOUR, B1 FOUR, B1X FOUR, A1 FOUR, A1X FOUR, G3n, G3Xn, G5n, B3n, MS-60B+, MS-70CDR+. If you try another effect or pedal, please open an issue with what worked and what didn't.
 
 ## Tests
 
@@ -103,8 +109,12 @@ python3 -m unittest discover -s tests
 
 The tests use synthetic `.ZD2` files and a simulated pedal. They need no Zoom binaries, and they do not replace a hardware check.
 
-## Credits & Disclosure
+## Credits
 
-- **Credits:** [`mungewell/zoom-zt2`](https://github.com/mungewell/zoom-zt2) for Zoom `.ZD2` upload tooling and format research, [Comet Flower Labs](https://github.com/Comet-Flower-Labs) for documenting the 56-byte ELF parameter table, and [Stomphacks](https://github.com/thammer/stomphacks) for MS+ format documentation.
-- **License:** Licensed under [0BSD (BSD Zero Clause)](LICENSE) — no attribution needed.
-- **AI Disclosure:** Built with **Gemini** (binary inspection and code) and **Claude** (code review, fixes and tests), tested on a Zoom G1X FOUR and MS-50G+. I ran or approved the pedal tests and did the listening. AI tools ran the recorded sweeps.
+- [`mungewell/zoom-zt2`](https://github.com/mungewell/zoom-zt2): format research and USB transfer
+- [Comet Flower Labs](https://github.com/Comet-Flower-Labs): the 56-byte parameter table
+- [Stomphacks](https://github.com/thammer/stomphacks): MS+ format
+
+**How it was made:** Gemini inspected the files and wrote code. Claude reviewed and fixed code and wrote tests. I ran or approved the pedal tests and did the listening. AI tools ran the recorded sweeps.
+
+**License:** [0BSD](LICENSE), no attribution needed.
