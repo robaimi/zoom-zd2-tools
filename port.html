@@ -362,8 +362,8 @@
 
   <div class="card note">
     <strong>How cross-loading works:</strong> Zoom's FOUR and n-series pedals share the same TI C6000 <code>.ZD2</code> DSP format, so most effects only need their target header bitmask (<code>0x0C..0x1F</code>), category metadata (when moving e.g. A1X <code>AG MODEL</code> onto MS+), and a safe Effect ID updated. This tool shares local ID history with <a href="pedalize.html">Pedalize Effect</a> so downloaded IDs won't collide across either tool.<br><br>
-    <strong>Safety &amp; recovery:</strong> Always keep a full backup of your pedal before installing cross-loaded effects. Some G3n/G5n delays (&gt;3000 ms, non-<code>3S</code>) can exceed FOUR-series RAM, and effects with &gt;4 parameters without <code>1U</code> paging may not expose all knobs on single-screen pedals. If an Effect ID collides in <code>FLST_SEQ.ZT2</code>, categories will show <em>"Missing effect / Not found"</em>—uninstall that <code>.ZD2</code> and power-cycle to restore everything.<br><br>
-    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (binary inspection and code) and <strong>Claude</strong> (code review, fixes and tests), human hardware-tested on a Zoom G1X FOUR and MS-50G+. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool (<code>port_zd2.py</code>) on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
+    <strong>Safety &amp; recovery:</strong> Always keep a full backup of your pedal before installing cross-loaded effects. Some G3n/G5n delays (&gt;3000 ms, non-<code>3S</code>) can exceed FOUR-series RAM, and an effect whose header sets too few knob screens (<code>0x58</code>) may not show all its knobs. If an Effect ID collides in <code>FLST_SEQ.ZT2</code>, categories will show <em>"Missing effect / Not found"</em>—uninstall that <code>.ZD2</code> and power-cycle to restore everything.<br><br>
+    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (binary inspection and code) and <strong>Claude</strong> (code review, fixes and tests), tested on a Zoom G1X FOUR and MS-50G+. Inspired by <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a>. No Zoom binaries are hosted or distributed here. Source &amp; CLI tool (<code>port_zd2.py</code>) on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
   </div>
 </div>
 
@@ -470,8 +470,9 @@ function compatibilityWarnings(raw, fileName, targetKey, compat) {
   }
   if (tgt.singleScreen && !(compat && compat.incompatibleGen)) {
     const nParams = parsePrmeParamCount(raw);
-    if (nParams > 4 && !upper.includes("1U")) {
-      warns.push(`Has ${nParams} parameters without '1U' paging in filename; knobs past slot 4 may not be reachable on ${tgt.label}.`);
+    const screens = raw[0x58]; // knob screens, 4 knobs each
+    if (nParams > screens * 4) {
+      warns.push(`Has ${nParams} knobs, but its header (0x58 = ${screens}) only makes room for ${screens * 4}. The rest may not show on ${tgt.label}.`);
     }
     const grp = raw[0x5F];
     const isBigOrigin = Boolean(raw[0x0C] & 0x01) && !Boolean(raw[0x0C] & 0x02);
