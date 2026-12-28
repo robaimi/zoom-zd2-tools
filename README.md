@@ -6,6 +6,7 @@ I got a used G1X FOUR as a compact rig for lap steel and found that the volume p
 
 - **Pedalize:** assign the expression pedal to one parameter of a non-pedal effect, and optionally lower its maximum. I use it to control `VOL` on `RACKCOMP`, so the compressor is also my volume pedal.
 - **Cross-Load:** run an effect from one Zoom pedal on another, such as an A1X FOUR effect on a G1X FOUR.
+- **Blendify:** make a copy of an A1X FOUR acoustic model (`MDL_*`) with a Blend knob in place of Gain, from the direct sound to the body only.
 - **Loader / Downloader:** back up, install and uninstall effects over USB.
 
 The firmware still allows only **one PEDAL-category effect per patch** and **one expression-controlled parameter per effect**.
@@ -45,6 +46,19 @@ python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.
 ```
 
 The command-line version never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
+
+### Blendify (`blendify.html`, `blendify_zd2.py`)
+
+Zoom's acoustic models mix in most guitar bodies quietly, and have no knob for it. Blendify makes a copy with **Blend** (0-100) where Gain was: 0 is the direct sound, 100 is the body only, and the volume stays close to bypass. It starts at the setting closest to Zoom's mix. All 28 models work.
+
+```sh
+python3 blendify_zd2.py MDL_D28.ZD2
+python3 blendify_zd2.py MDL_RESO.ZD2 --target ms50gp
+```
+
+It always makes a new effect with its own name, filename and ID. Patches save knob positions by number, so swapping the knob in the original would turn a saved Gain of 24 into Blend 24. Each copy takes about 27 KB.
+
+This writes a small piece of new code into the effect, which the other tools don't do. It refuses any file whose code isn't exactly Zoom's. `blendify_zd2.py` needs `port_zd2.py` next to it. [How it works](FORMAT.md#blend-knob-on-the-acoustic-models).
 
 ### Loader / Downloader (`loader.html`)
 
