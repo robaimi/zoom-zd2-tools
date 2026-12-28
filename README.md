@@ -6,6 +6,7 @@ I got a used G1X FOUR as a compact rig for lap steel and found that the volume p
 
 - **Pedalize:** assign the expression pedal to one parameter of a non-pedal effect, and optionally lower its maximum. I use it to control `VOL` on `RACKCOMP`, so the compressor is also my volume pedal.
 - **Cross-Load:** run an effect from one Zoom pedal on another, such as an A1X FOUR effect on a G1X FOUR.
+- **Blendify:** make a copy of an A1X FOUR acoustic model (`MDL_*`) with a Blend knob in place of Gain, from the direct sound to the body only.
 - **Loader / Downloader:** back up, install and uninstall effects over USB.
 
 The firmware still allows only **one PEDAL-category effect per patch** and **one expression-controlled parameter per effect**.
@@ -45,6 +46,19 @@ python3 port_zd2.py AG_PUSL.ZD2 --target g1xfour --group FILTER --flst FLST_SEQ.
 ```
 
 The command-line version never overwrites the source file. If the default output name would, it writes to a subfolder named after the target (`g1xfour/AG_PUSL.ZD2`).
+
+### Blendify (`blendify.html`, `blendify_zd2.py`)
+
+Zoom's acoustic models mix in most guitar bodies quietly, and have no knob for it. Blendify makes a copy with **Blend** (0-100) where Gain was: 0 is the direct sound, 100 is the body only, and the volume stays close to bypass. It starts at the setting closest to Zoom's mix. All 28 models work.
+
+```sh
+python3 blendify_zd2.py MDL_D28.ZD2
+python3 blendify_zd2.py MDL_RESO.ZD2 --target ms50gp
+```
+
+It always makes a new effect with its own name, filename and ID. Patches save knob positions by number, so swapping the knob in the original would turn a saved Gain of 24 into Blend 24. Each copy takes about 27 KB.
+
+This writes a small piece of new code into the effect, which the other tools don't do. It refuses any file whose code isn't exactly Zoom's. `blendify_zd2.py` needs `port_zd2.py` next to it. [How it works](FORMAT.md#blend-knob-on-the-acoustic-models).
 
 ### Loader / Downloader (`loader.html`)
 
@@ -88,12 +102,14 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
 - **Unmodified A1X FOUR effects (FW 2.00):** `PARAEQ2`, `BAGGSEQ` and `ADVNR` work and survive a power cycle. `MDL_J45` and `MDL_314` work in `AG MODEL`, but the change is subtle ([why](FORMAT.md#other-things-that-differ-between-pedals)).
 - **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `Z_TRON` with their original IDs work, save in a patch and survive a power cycle. `MDL_RESO` works in another category.
 - **Acoustic models:** recorded sweeps through `MDL_D28`, `MDL_RESO` and `MDL_UPBS` show each body FIR running at the level its file sets.
+- **Blendify:** all 28 models recorded at Blend 0, the default and 100. The volume stays within 0.1 dB of bypass, except `MDL_J160` at 100 (-2.2 dB). Not tested: saving in a patch, power cycling, and installing from the page.
 - **Loader:** installing, downloading, and uninstalling and reinstalling `CHRM_WAH`, a known Zoom file with a wrong checksum (FW 2.00). The pedal refuses the filename `TS_BOOST.ZD2`, and the loader stops and says so.
 
 **MS-50G+ (FW 1.40)**
 
 - **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `MDL_RESO` with generated icons.
 - **Acoustic models:** recorded sweeps through `MDL_J45` and `MDL_RESO` show each body FIR running at about the level its file sets.
+- **Blendify:** an earlier build with the same code and slightly different levels, all 28 models.
 - **Loader:** reading the index and sizes, downloading `.ZD2`, `.ZIC` and `.ZIR` files, and uninstalling and reinstalling an effect with its icon.
 
 **Restoring the index, both pedals:** the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read. The unreadable index was simulated in the browser. A really damaged one hasn't been tested.

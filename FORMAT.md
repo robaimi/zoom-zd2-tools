@@ -22,6 +22,7 @@ A ton of work exists for Zoom pedal hacking, and I want to properly credit where
 | Loading A1X FOUR effects on a G1X FOUR | Yes, [`zoom-zt2`](https://github.com/mungewell/zoom-zt2/issues/21) did this in 2020, including the `MDL_` models |
 | Loading FOUR effects on MS+ pedals by changing the target to `0x90` | Yes, in [`zoom-zt2` issue 71](https://github.com/mungewell/zoom-zt2/issues/71) |
 | `0x58` sets the number of knob screens | [Stomphacks](https://github.com/thammer/stomphacks/blob/main/docs/zd2-format.md) documents the byte, lists its meaning as unknown |
+| A knob for the body level on the `MDL_` acoustic models | Didn't find |
 | Writing `.ZIC` icons | Yes, `zoom-zt2` and Stomphacks both do this |
 | Finding an effect the pedal stored but won't list, over USB | Didn't find. It uses `zoom-zt2`'s display read: a hidden effect shows a blank name. See [TESTING.md](TESTING.md#name-check) |
 
@@ -117,6 +118,59 @@ The G1X FOUR needs bit `0x02` at `0x0C`. `PARAEQ2` from the A1X FOUR works unmod
 - **Icon:** MS+ pedals need a `.ZIC` file with the same name as the effect.
 - **Delay and reverb memory:** FOUR versions of long delays have `3S` in the filename. [The larger pedals' versions may not run.](https://github.com/mungewell/zoom-zt2/issues/39)
 - **Filename:** the G1X FOUR refuses to create a file named `TS_BOOST.ZD2` (from the G3n). The same bytes install as `TSBOOST2.ZD2`, and work once bit `0x02` is added (tested). I don't know why the name is refused.
+
+## Blend knob on the acoustic models
+
+How Blendify replaces Gain with a knob from the direct sound (0) to the body only (100). This one needs new code in the effect. The 40 instructions are in `CODE` in [`blendify_zd2.py`](blendify_zd2.py), and are ours, not Zoom's.
+
+**Only patch stock files.** All 28 A1X FOUR `MDL_` files have the same `.text` section: 10,656 bytes, SHA-256 `7e4420a510b33e4fb167c9dce30b4bc365eb0a38f128bf2fed295cd76a17c984`. Refuse anything else. After patching, the CRC32 of `.text` must be `0x402B4AB9`.
+
+Find the ELF file inside the `.ZD2` (`7F 45 4C 46`) and read its section headers. Skip sections of size 0. `.const` loads at `0x80000000`, and these addresses are the same in all 28:
+
+| Address | Contents |
+| --- | --- |
+| `0x80000000` | Body recording: 1,024 floats, last sample first |
+| `0x80001000` | Main table: 173 floats, `c[0]` to `c[172]` |
+| `0x80001328` | Gain's parameter record, 56 bytes |
+| `0x80001538` | Gain's text and level tables, 492 bytes. Not needed anymore |
+| `0x80001724` | Model table: its first 33 floats replace `c[46]` to `c[78]` when the effect loads |
+
+1. **Levels:** write 51 pairs of floats at `0x80001538`, body then direct, for Blend 0, 2, 4 ... 100. Repeat the last pair up to 61. An odd Blend value uses the pair below it.
+2. **Knob:** in Gain's record, set the name to `Blend`, `+0x0C` to 100, `+0x10` to the default and `+0x24` (the text function) to 0.
+3. **Code:** write the instructions in `CODE`. In the three block headers in `BLOCK_HEADERS`, clear the bits for the replaced words. The new code reads the knob, looks up a pair and has the pedal ramp `c[51]` and `c[52]` to it.
+4. **Input level:** set `c[172]` to 1.0. Gain used to set it.
+5. **Links:** remove the three entries in `DROP_RELOCS` from `.rela.dyn`, keep the rest in order, and update the size in its section header and in `.dynamic` (tag 8).
+6. Set the name, ID, category and target flags as for any other effect, change the text in `PRME` and `PRMJ`, and recompute the checksum.
+
+### Matching the volume
+
+The sound goes through compressor 1, splits into two paths, and is mixed as `c[50] x c[51] x body + c[52] x direct`. The mix goes through two notches, compressor 2 and three filters. The body path is one sample later than the direct path.
+
+| Part | Where |
+| --- | --- |
+| Input level | `c[2]` |
+| Compressors, below the threshold | band splits from `c[26]` and `c[115]` |
+| Body path | filters at `c[54]` and `c[59]`, then the recording |
+| Direct path | filters at `c[69]` and `c[74]` |
+| Notches | `c[80]` and `c[87]` |
+| After the mix | filters at `c[135]`, `c[140]` and `c[145]` |
+
+From 100 Hz to 4 kHz, weighted by 1/frequency (pink), work out the power of the body path (`A`), the direct path (`D`) and their product (`B`), as heard at the output. For levels `a` and `b`, the volume against bypass is `sqrt(a*a*A + 2*a*b*B + b*b*D)`.
+
+- Start from `a = sqrt(Blend/100)` and `b = sqrt(1 - Blend/100)`, each scaled so that the path alone matches bypass. Then scale both so that the mix does.
+- Limit `a` so that the body's highest peak from 60 Hz to 4 kHz stays under +14 dB. Only `J160`, and barely `OO18`, reach that. `J160` ends up 2.2 dB below bypass at 100.
+- The default is the Blend value with the same balance as the stock `c[51]` and `c[52]`.
+
+This assumes that the compressors aren't working, which held at the levels tested. Louder playing is untested.
+
+**To check your own version:** with the target `g1xfour` and default settings, the checksum at `0x08` is `0x04696FBE` for `MDL_D28`, `0xCDE8F336` for `MDL_J45` and `0x93F1BACB` for `MDL_RESO`, starting from A1X FOUR files with `0x03` at `0x0C`.
+
+**Tested on the G1X FOUR** (firmware 2.00): all 28 models, recorded with the effect off and at Blend 0, the default and 100.
+
+- **Volume:** within 0.1 dB of bypass, except `J160` at 100 (-2.2 dB, as calculated).
+- **Tone:** within 0.1 dB of the calculation from 315 Hz to 10 kHz, and 0.5 dB from 100 to 250 Hz.
+- **MS-50G+:** an earlier build with the same code and slightly different levels ran on all 28 models.
+- **Not tested:** saving in a patch, power cycling, and playing loud enough for the compressors to work.
 
 ## Effect IDs
 

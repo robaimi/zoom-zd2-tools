@@ -6,12 +6,13 @@ Technical context and invariants for AI coding assistants working on `zoom-zd2-t
 
 - `pedalize.html` / `pedalize_zd2.py` — Expression-pedal patcher (browser + stdlib-only Python CLI), with direct WebMIDI **Install to Pedal** via `zoom_midi.js` and a collapsible `Effect ID (for saving offline)` disclosure supporting explicit drag-and-drop `FLST_SEQ.ZT2` checks.
 - `port.html` / `port_zd2.py` — Cross-loader for porting `.ZD2` effects between compatible Zoom pedals including MS-50G+ / MS-60B+ / MS-70CDR+ (browser + stdlib-only Python CLI), with `Built for:` compatibility readout from `0x0C..0x1F`, MS+ `.ZIC` icon generation (`2,600 B` `ZBMP`), incompatible DSP and A1X `MDL_*` warnings, collapsible offline `Effect ID` / `FLST_SEQ.ZT2` check (recognizing same-filename replacements), and direct WebMIDI **Install to Pedal**.
+- `blendify.html` / `blendify_zd2.py` — Copies a stock A1X FOUR `MDL_*` model with a **Blend** knob (0-100) in place of Gain, for any target pedal, always as a new effect. The CLI imports `TARGETS`, checks and icons from `port_zd2.py`.
 - `zoom_midi.js` — Shared zero-dependency browser WebMIDI transport, MIDI Universal Device Inquiry model table (`F0 7E 7F 06 01 F7` -> `52 6E 00 <model> 00 <fw>`, including MS+ `0x23`/`0x26`/`0x27`), procedural `generateZic()` (`72×97` + `102×128` monochrome `ZBMP`), `FLST_SEQ.ZT2` parser/builder, `fileList()` size reader, and pre-flight verified `installEffectsToPedal()` batch installer with `.ZIC`/`.ZIR` support.
-- `loader.html` — Browser WebMIDI **Effect Loader / Downloader** (Chrome/Edge/Opera) for FOUR, n-series, and MS+ pedals: inspect installed effects + sortable sizes, manual `FLST_SEQ.ZT2` backup and restore, download (bundling `.ZIC`/`.ZIR` on MS+), **Pedalize →** handoff (hidden on MS+), uninstall (removing `.ZIC`/`.ZIR` on MS+), and confirmed multi-file `.ZD2` + `.ZIC`/`.ZIR` install queue.
+- `loader.html` — Browser WebMIDI **Effect Loader / Downloader** (Chrome/Edge/Opera) for FOUR, n-series, and MS+ pedals: inspect installed effects + sortable sizes, manual `FLST_SEQ.ZT2` backup and restore, download (bundling `.ZIC`/`.ZIR` on MS+), **Pedalize →** handoff (hidden on MS+), **Blendify →** handoff on `MDL_*` rows (passes the pedal's model as the target), uninstall (removing `.ZIC`/`.ZIR` on MS+), and confirmed multi-file `.ZD2` + `.ZIC`/`.ZIR` install queue.
 - `index.html` — Script-free redirect to `pedalize.html` (`<meta http-equiv="refresh">` plus a plain link), kept so existing links work and to become a landing page later.
 - **Theming:** All web pages respect OS dark/light mode via `@media (prefers-color-scheme: light)` CSS variables.
 - Must remain 100% client-side with no external scripts/CDNs and no bundled Zoom binaries.
-- **Parity invariant:** Each browser page (`pedalize.html`, `port.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `zoom_midi.js`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
+- **Parity invariant:** Each browser page (`pedalize.html`, `port.html`, `blendify.html`) and its companion Python CLI (`pedalize_zd2.py`, `port_zd2.py`, `blendify_zd2.py`) must produce **byte-identical** `.ZD2` output and identical auto-generated Effect IDs for identical inputs; `zoom_midi.js`'s `pack7`/`unpack7`, 5-byte CRC32, and `FLST_SEQ.ZT2` builder must stay byte-identical to `zoom-zt2/zoomzt2.py`.
 
 ## Hardware-Verified Zoom G1X FOUR `.ZD2` Rules
 
@@ -44,6 +45,15 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - **Hardware status of auto-ID range:** End-to-end browser download (`pedalize.html`) -> `PDL_LOWP.ZD2` with an auto-generated `0x0b00xxxx` ID has been verified on a physical G1X FOUR.
 - **Shared `localStorage` key & FLST isolation:** `pedalize.html` and `port.html` share `zoom_zd2_used_ids_v1` for downloaded ID history, but **must not** silently auto-load `sessionStorage`'s `zoom_zd2_flst_cache_v1` from `loader.html` (in cross-load workflows, the last pedal read in `loader.html` is often the source pedal, not the destination pedal).
 
+## Blendify Rules
+
+- Blendify is the only tool that writes executable code. Keep both checks: `.text` must have `TEXT_CRC_STOCK` before patching and `TEXT_CRC_BLEND` after it. If `CODE` changes, the new code needs an emulator check and a pedal test before `TEXT_CRC_BLEND` is updated.
+- Always make a new effect (new ID, name and filename). Gain is saved as 0-48 with a default of 24 in every model, so replacing in place would load a saved Gain as a Blend value.
+- `blend_levels()` / `blendLevels()` use only `+ - * /` and `sqrt`, in the same order, with the bin step as a literal. That keeps the output byte-identical. Don't use `sin`, `cos`, `pow` or an FFT there: their last digit can differ between Python and browsers.
+- The body path has the filters at `c[54]` and `c[59]` and one sample of delay, and the direct path those at `c[69]` and `c[74]`. An earlier version got this wrong by up to 0.6 dB.
+- IDs: `crc32(f"{orig_id:08x}:blend:{group:02x}") % 0x7000` in `0x<group>001000`-`0x<group>007fff`. `AG MODEL` where the target has it, otherwise `FILTER`.
+- `MODELS`, `CODE` and both checksums are in `blendify.html` and `blendify_zd2.py`; a test checks they match. `tests/blendify.test.js` uses a made-up effect. Compare real output by hand on all 28 stock files when either tool changes.
+
 ## Known `.ZD2` Corpus Edge Cases (Do Not Regress)
 
 1. **Trailing commas in stock `PRME` JSON** (e.g. `AG_PUSL`, `DRYPLATE`, `FISH_EQ`): strip `,\s*([}\]])` before JSON parsing.
@@ -63,7 +73,7 @@ All rules below were verified on a physical Zoom G1X FOUR (2026-12):
 - Never correct a checksum silently. Renumbering a known file asks first. Pedalizing or cross-loading one says that the new file gets a valid checksum.
 - Escape anything from a file or pedal with `escapeHtml()` before putting it in `innerHTML`.
 - Ask for confirmation through `confirmFn`, always with `await` (it may return a promise). `loader.html` answers it from an in-page `<dialog id="confirmDlg">` (`askConfirm()`), never the native `confirm()`, so the prompt can be read and answered on the page. A test checks both.
-- When `zoom_midi.js` changes, bump the `?v=` on its script tag in all three pages so cached copies don't mix with new pages.
+- When `zoom_midi.js` changes, bump the `?v=` on its script tag in all four pages so cached copies don't mix with new pages.
 - `TARGETS` lives in `zoom_midi.js` and `port_zd2.py`; a test checks they match. Default filenames (`suggestFileName` / `suggest_filename`) must also match. `KNOWN_ZOOM_FILES` lives in `zoom_midi.js` and both CLIs; a test checks they match.
 
 - `fileUpload()` must stop at the first refused reply: a reply to the create, data or `0x05` step of `52 00 6E 60 03` plus five 7-bit bytes (lowest first) is a signed 32-bit code, and a negative one is a refusal (`replyStatus()`). Seen on G1X FOUR FW 2.00, and all but -1 on create also on MS-50G+ FW 1.40: 0 for OK, -6 for looking up or deleting a missing file, -1 for refusing to create `TS_BOOST.ZD2`, -8 at the end of a download. `60 04` replies carry data, so don't read a code from them. Don't check the delete step, which answers with an error when there is no old copy.

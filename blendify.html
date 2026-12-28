@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add a Blend Knob to Zoom Acoustic Models</title>
+<meta name="description" content="Make a copy of a Zoom A1X FOUR acoustic model (MDL_*.ZD2) with a Blend knob in place of Gain. Runs locally in your browser.">
+<style>
+  :root {
+    --bg: #111317;
+    --card: #1a1d24;
+    --surface: #12151b;
+    --border: #2c313c;
+    --text: #e8ecf2;
+    --muted: #9aa3b2;
+    --accent: #4f9cf9;
+    --accent-hover: #6cb0ff;
+    --btn-text: #0b0e14;
+    --ok: #38c172;
+    --ok-bg: rgba(56, 193, 114, 0.1);
+    --ok-border: rgba(56, 193, 114, 0.35);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.1);
+    --warn-border: rgba(245, 158, 11, 0.4);
+    --warn-text: #fcd34d;
+    --err: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --surface: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-hover: #0550ae;
+      --btn-text: #ffffff;
+      --ok: #1a7f37;
+      --ok-bg: #dafbe1;
+      --ok-border: #4ac26b;
+      --warn: #9a6700;
+      --warn-bg: #fff8c5;
+      --warn-border: #d4a72c;
+      --warn-text: #6f4c00;
+      --err: #cf222e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 1.5rem 1rem 4rem;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .nav {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .nav a {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.4rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-decoration: none;
+    background: var(--card);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .nav a:hover { border-color: var(--accent); color: var(--text); }
+  .nav a.active {
+    background: rgba(79, 156, 249, 0.14);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  h1 { margin: 0 0 0.25rem; font-size: 1.55rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .drop {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 1.75rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop:hover, .drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+  }
+  .drop strong { color: var(--accent); }
+  .drop input { display: none; }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+  }
+  .meta b { color: var(--text); }
+  .warn-box {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.84rem;
+    margin-bottom: 1rem;
+  }
+  .ok-box {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    color: var(--ok);
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.84rem;
+    margin-bottom: 1rem;
+  }
+  details.adv {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    margin-bottom: 1rem;
+    background: var(--surface);
+  }
+  details.adv summary {
+    cursor: pointer;
+    font-size: 0.84rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    user-select: none;
+  }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary::before {
+    content: "\25B8";
+    display: inline-block;
+    transition: transform 0.15s;
+    color: var(--muted);
+  }
+  details.adv[open] summary::before { transform: rotate(90deg); }
+  details.adv summary .adv-badge {
+    margin-left: auto;
+    font-size: 0.78rem;
+  }
+  details.adv .adv-body {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+  .flst-drop {
+    margin-top: 0.65rem;
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .flst-drop:hover, .flst-drop.drag {
+    border-color: var(--accent);
+    background: rgba(79, 156, 249, 0.06);
+    color: var(--text);
+  }
+  .flst-drop strong { color: var(--accent); }
+  label.field {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  input[type="text"], select {
+    width: 100%;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.95rem;
+    font-family: var(--mono);
+  }
+  input[type="text"]:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .hint {
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 0.3rem;
+    line-height: 1.4;
+  }
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  @media (max-width: 560px) { .btn-row { grid-template-columns: 1fr; } }
+  button.primary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--btn-text);
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button.secondary {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  button.secondary:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .progress {
+    height: 6px;
+    background: var(--surface);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.75rem;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.1s;
+  }
+  .status {
+    margin-top: 0.75rem;
+    font-size: 0.88rem;
+    font-family: var(--mono);
+    white-space: pre-wrap;
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .note {
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .note strong { color: var(--text); }
+  .note a { color: var(--accent); text-decoration: none; }
+  .note a:hover { text-decoration: underline; }
+  .drop:focus-visible, .flst-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <a href="pedalize.html">Pedalize Effect</a>
+    <a href="port.html">Cross-Load Effect</a>
+    <a href="blendify.html" class="active">Blendify Acoustic Model</a>
+    <a href="loader.html">Effect Loader / Downloader</a>
+  </nav>
+
+  <h1>Add a Blend Knob to Zoom Acoustic Models (<code>MDL_*</code>)</h1>
+  <p class="sub">Zoom's A1X FOUR acoustic models mix in most guitar bodies quietly, and have no knob for it. This makes a copy with a <strong>Blend</strong> knob in place of Gain, from the direct sound (0) to the body only (100), at about the same volume as bypass. Runs locally in your browser; nothing is uploaded.</p>
+
+  <div class="card">
+    <div id="drop" class="drop">
+      <input id="fileInput" type="file" accept=".zd2,.ZD2">
+      <div>Drop an <strong>MDL_*.ZD2</strong> file here, or <strong>click to choose</strong></div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-top:0.3rem;">Bring your own unmodified <code>MDL_*.ZD2</code> file from hardware you own. All 28 models work.</div>
+    </div>
+    <div id="loadError" class="status err hidden"></div>
+  </div>
+
+  <div id="editor" class="card hidden">
+    <div id="meta" class="meta"></div>
+    <div id="warnBox" class="warn-box hidden"></div>
+
+    <div class="grid">
+      <div>
+        <label class="field" for="targetPedal">Target Pedal</label>
+        <select id="targetPedal"></select>
+        <div id="targetHint" class="hint"></div>
+      </div>
+      <div>
+        <label class="field" for="displayName">Name on the Pedal (max 10 ASCII)</label>
+        <input id="displayName" type="text" maxlength="10">
+        <div class="hint">Zoom's name for the model plus <code>Blnd</code>, shortened where needed.</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <label class="field" for="outFile">Output Filename (8.3 recommended)</label>
+      <input id="outFile" type="text" maxlength="16">
+      <div class="hint">A new effect. The original stays as it is.</div>
+    </div>
+
+    <details id="idDetails" class="adv">
+      <summary>
+        <span>Effect ID (for saving offline): <b id="idSummaryVal" style="color:var(--text);">—</b></span>
+        <span id="idSummaryBadge" class="adv-badge">auto-checked on Install</span>
+      </summary>
+      <div class="adv-body">
+        <label class="field" for="newId">Effect ID</label>
+        <input id="newId" type="text" maxlength="10">
+        <div id="idHint" class="hint">Checked and auto-renumbered on Install to Pedal. Only needed when saving a file for offline install.</div>
+        <div id="flstDrop" class="flst-drop">
+          <input id="flstInput" type="file" accept=".zt2,.ZT2" style="display:none;">
+          Optional (offline save): drop a destination <code>FLST_SEQ.ZT2</code> here, or <strong>click to choose</strong>
+        </div>
+        <div style="margin-top:0.45rem;display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+          <span id="flstStatus" style="font-size:0.78rem;font-family:var(--mono);color:var(--muted);"></span>
+          <button id="clearFlstBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear FLST</button>
+          <button id="clearHistoryBtn" type="button" class="hidden" style="background:none;border:none;padding:0;font-size:0.75rem;color:var(--muted);text-decoration:underline;cursor:pointer;">Clear saved IDs</button>
+        </div>
+      </div>
+    </details>
+
+    <div class="btn-row">
+      <button id="blendBtn" class="primary" title="Save a copy of the model with a Blend knob">Download Blend .ZD2</button>
+      <button id="installPedalBtn" class="secondary" title="Make the copy, check the connected pedal, free space and Effect IDs, and install it over USB">Install to Pedal</button>
+    </div>
+    <div id="installProgress" class="progress hidden"><div id="installProgressBar" class="progress-bar"></div></div>
+    <div id="blendStatus" class="status hidden"></div>
+  </div>
+
+  <div class="card note">
+    <strong>What changes:</strong> Blend replaces Gain. Bass, MID and Treble work as before. It starts at the setting closest to Zoom's own mix, which is different for each model. The levels are calculated from the body recording and filters in your file. <code>J160</code> gets about 2 dB quieter toward 100, because its body has a sharp peak.<br><br>
+    <strong>Why a copy:</strong> patches save knob positions by number, so swapping the knob in Zoom's effect would turn a saved Gain of 24 into Blend 24. Each copy takes about 27 KB. If space is short, uninstall the original in the <a href="loader.html">Loader</a>.<br><br>
+    <strong>Safety:</strong> Unlike Pedalize and Cross-Load, this writes a small piece of new code into the effect. It only accepts files whose code is exactly Zoom's, and only saves if the result is exactly the code that was tested. Back up your pedal first, and try a new effect in an unsaved patch with autosave off.<br><br>
+    <strong>Hardware test status:</strong> All 28 models were recorded on a G1X FOUR (firmware 2.00) at Blend 0, the default and 100. They stay within 0.1 dB of bypass, except <code>J160</code>. An earlier build with the same code ran on an MS-50G+. Not tested yet: saving in a patch, power cycling, and installing from this page.<br><br>
+    <strong>Credits &amp; disclosure:</strong> Built with <strong>Gemini</strong> (the first Blend patch and pedal sweeps) and <strong>Claude</strong> (code review, level math, this page and its tests). File format from <a href="https://github.com/mungewell/zoom-zt2" target="_blank" rel="noopener">zoom-zt2</a>, <a href="https://github.com/thammer/stomphacks" target="_blank" rel="noopener">Stomphacks</a> and <a href="https://github.com/Comet-Flower-Labs/comet-flower-updater/blob/master/FORMAT.md" target="_blank" rel="noopener">Comet Flower Labs</a>. No Zoom binaries are hosted or distributed here. How it works is in <a href="https://github.com/robaimi/zoom-zd2-tools/blob/main/FORMAT.md#blend-knob-on-the-acoustic-models" target="_blank" rel="noopener">FORMAT.md</a>. Source &amp; CLI tool (<code>blendify_zd2.py</code>) on <a href="https://github.com/robaimi/zoom-zd2-tools" target="_blank" rel="noopener">GitHub</a>.
+  </div>
+</div>
+
+<script src="zoom_midi.js?v=20261219c"></script>
+<script>
+const {
+  crc32, readU32, writeU32, readCString, findBytes, writePaddedAscii, parseFlstIds,
+  USED_IDS_KEY, loadSavedIds, persistSavedIds, base64ToBytes, escapeHtml,
+  checkDisplayName, clickOnKey, checkZd2, TARGETS, idByte2Ok,
+} = ZoomMidi;
+
+const GROUPS = {
+  0x02: { name: "FILTER",   info: "FLTFILTER" },
+  0x14: { name: "AG MODEL", info: "AGMAG MOD" },
+};
+
+const enc = new TextEncoder();
+const hex8 = n => (n >>> 0).toString(16).padStart(8, "0");
+const hex2 = n => n.toString(16).padStart(2, "0");
+
+// ---- Same constants and steps as blendify_zd2.py, which has the comments. A test compares the two. ----
+
+const TEXT_SIZE = 10656, TEXT_CRC_STOCK = 0xA8426988, TEXT_CRC_BLEND = 0x402B4AB9;
+
+// Name in the effect's symbol table: [file stem, name shown on the pedal]
+const MODELS = {
+  "12STR": ["12ST", "12Str Blnd"], "314CE": ["314", "314ce Blnd"], "ADAMAS": ["ADMS", "Adams Blnd"],
+  "ADVJUMBO": ["ADVJ", "AdvJ Blnd"], "D18": ["D18", "D-18 Blnd"], "D28": ["D28", "D-28 Blnd"],
+  "D45": ["D45", "D-45 Blnd"], "DOVE": ["DOVE", "Dove Blnd"], "F55": ["F55", "F-55 Blnd"],
+  "HUMMING": ["HB", "HBird Blnd"], "J160E": ["J160", "J-160 Blnd"], "J45": ["J45", "J-45 Blnd"],
+  "LG0": ["LG0", "LG-0 Blnd"], "LG2": ["LG2", "LG-2 Blnd"], "CTMLGND": ["LGN", "Legnd Blnd"],
+  "LL36": ["LL36", "LL36 Blnd"], "LL66": ["LL66", "LL66 Blnd"], "NYLON": ["NYLN", "Nylon Blnd"],
+  "OOO18": ["O318", "OOO18 Blnd"], "OOO28": ["O328", "OOO28 Blnd"], "OM18": ["OM18", "OM-18 Blnd"],
+  "OM28": ["OM28", "OM-28 Blnd"], "OM42": ["OM42", "OM-42 Blnd"], "OO18": ["OO18", "OO-18 Blnd"],
+  "OO21": ["OO21", "OO-21 Blnd"], "DOBRO": ["RESO", "Reso Blnd"], "J200": ["SJ20", "SJ200 Blnd"],
+  "UPRIGHT": ["UPBS", "UpBs Blnd"],
+};
+
+const CONST_BASE = 0x80000000, FIR_VA = 0x80000000, COEFF_VA = 0x80001000;
+const KNOB_VA = 0x800012B8, MODEL_VA = 0x80001724, BLEND_VA = 0x80001538;
+
+// Our own code for the Blend knob, over Gain's: [.text offset, instruction]
+const CODE = [
+  [0x26CC, 0x00003C12], [0x26D0, 0x07FFF452], [0x26D4, 0x053C23C4], [0x26D8, 0x00004000],
+  [0x26E0, 0x0FAC005A], [0x26E4, 0x10004812], [0x26E8, 0x022C2266], [0x26EC, 0x02288058],
+  [0x26F0, 0x03333328], [0x26F4, 0x03221868], [0x26F8, 0x0FAC005A], [0x26FC, 0x10004812],
+  [0x2700, 0x01A8005A], [0x2704, 0x053C23E4], [0x2708, 0x053C43E6], [0x270C, 0x07800C52],
+  [0x2710, 0x00000000], [0x27B0, 0x03005A28], [0x28A0, 0x053C43C6], [0x28A4, 0x058A9C28],
+  [0x28A8, 0x050C005A], [0x28AC, 0x05102264], [0x28B0, 0x05C00068], [0x28B4, 0x02100264],
+  [0x28B8, 0x059062E6], [0x28BC, 0x02005052], [0x28C0, 0x001002E6], [0x28C4, 0x0200012A],
+  [0x28C8, 0x05006650], [0x28CC, 0x00002000], [0x28D0, 0x0F80005A], [0x28D4, 0x10000C12],
+  [0x28D8, 0x021029A0], [0x28DC, 0x05AC9E40], [0x28E0, 0x022C0266], [0x28E4, 0x03333328],
+  [0x28E8, 0x03221868], [0x28EC, 0x02280058], [0x28F0, 0x0FFFC012], [0x28F4, 0x00008000],
+];
+const BLOCK_HEADERS = [[0x26DC, [3, 4, 5, 6]], [0x28FC, [0, 1, 2, 3, 4, 5]], [0x271C, [0, 1, 2, 3, 4]]];
+const DROP_RELOCS = [0x8000134C, 0x26EC, 0x26F0];
+
+const BLEND_MAX = 100, STEPS = 50;
+const PEAK_CAP = 5.011872336272722;
+const BIN_COS = 0.9999997058628822, BIN_SIN = -0.0007669903187427045;
+const BIN_PEAK = 12, BIN_LOW = 19, BIN_HIGH = 743;
+
+function mul(a, b) {
+  return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+}
+
+function biquad(c, i, z, y, flip) {
+  const a1 = flip ? c[i + 3] : -c[i + 3], a2 = flip ? c[i + 4] : -c[i + 4];
+  const nr = c[i] + c[i + 1] * z[0] + c[i + 2] * y[0];
+  const ni = c[i + 1] * z[1] + c[i + 2] * y[1];
+  const dr = 1 + a1 * z[0] + a2 * y[0];
+  const di = a1 * z[1] + a2 * y[1];
+  const m = dr * dr + di * di;
+  return [(nr * dr + ni * di) / m, (ni * dr - nr * di) / m];
+}
+
+function split(c, i, z) {
+  const nr = c[i] + c[i + 1] * z[0];
+  const ni = c[i + 1] * z[1];
+  const dr = 1 - c[i + 2] * z[0];
+  const di = -c[i + 2] * z[1];
+  const m = dr * dr + di * di;
+  return [(nr * dr + ni * di) / m, (ni * dr - nr * di) / m];
+}
+
+function compressor(c, i, z) {
+  const b1 = split(c, i, z);
+  const b2 = mul(split(c, i + 3, z), split(c, i + 6, z));
+  const b3 = mul(split(c, i + 9, z), split(c, i + 12, z));
+  const b4 = split(c, i + 15, z);
+  return [0, 1].map(n => b1[n] + c[i + 19] * b2[n] + b3[n] + c[i + 18] * b4[n]);
+}
+
+// [body, direct] levels for Blend 0, 2 ... 100, and the Blend value closest to the stock mix
+function blendLevels(fir, c) {
+  let body = 0, both = 0, direct = 0, total = 0, peak = 0;
+  let z = [1, 0];
+  for (let k = 1; k <= BIN_HIGH; k++) {
+    z = mul(z, [BIN_COS, BIN_SIN]);
+    if (k < BIN_PEAK) continue;
+    const y = mul(z, z);
+    let power = c[2] * c[2];
+    for (const i of [26, 115]) {
+      const [r, m] = compressor(c, i, z);
+      power *= r * r + m * m;
+    }
+    for (const i of [80, 87]) {
+      let [r, m] = biquad(c, i, z, y, true);
+      r = c[i + 6] + c[i + 5] * r;
+      m = c[i + 5] * m;
+      power *= r * r + m * m;
+    }
+    for (const i of [135, 140, 145]) {
+      const [r, m] = biquad(c, i, z, y);
+      power *= r * r + m * m;
+    }
+    const zr = z[0], zi = z[1];
+    let hr = 0, hi = 0;
+    for (const s of fir) {
+      const r = hr * zr - hi * zi + s;
+      hi = hr * zi + hi * zr;
+      hr = r;
+    }
+    let h = mul([hr, hi], z);
+    for (const i of [54, 59]) h = mul(h, biquad(c, i, z, y));
+    hr = h[0] * c[50];
+    hi = h[1] * c[50];
+    const hh = power * (hr * hr + hi * hi);
+    if (hh > peak) peak = hh;
+    if (k < BIN_LOW) continue;
+    const [dr, di] = mul(biquad(c, 69, z, y), biquad(c, 74, z, y));
+    body += hh / k;
+    both += power * (hr * dr + hi * di) / k;
+    direct += power * (dr * dr + di * di) / k;
+    total += 1 / k;
+  }
+
+  const bodyMatch = Math.sqrt(total / body);
+  const directMatch = Math.sqrt(total / direct);
+  const cap = PEAK_CAP / Math.sqrt(peak);
+  const full = bodyMatch < cap ? bodyMatch : cap;
+  const stock = c[51] / (c[51] + c[52]);
+  const levels = [];
+  let best = 0, bestErr = 9;
+  for (let n = 0; n <= STEPS; n++) {
+    let a = Math.sqrt(n / STEPS) * full;
+    let b = Math.sqrt((STEPS - n) / STEPS) * directMatch;
+    let scale = Math.sqrt(total / (a * a * body + 2 * a * b * both + b * b * direct));
+    if (a * scale > cap) scale = cap / a;
+    a *= scale;
+    b *= scale;
+    levels.push([a, b]);
+    const err = Math.abs(a / (a + b) - stock);
+    if (n > 0 && n < STEPS && err < bestErr) { best = n; bestErr = err; }
+  }
+  return { levels, best: best * (BLEND_MAX / STEPS) };
+}
+
+function view(bytes) {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+function readSections(elf) {
+  const v = view(elf);
+  const shoff = v.getUint32(32, true);
+  const size = v.getUint16(46, true), count = v.getUint16(48, true), names = v.getUint16(50, true);
+  const namesOff = v.getUint32(shoff + names * size + 16, true);
+  const out = {};
+  for (let i = 0; i < count; i++) {
+    const head = shoff + i * size;
+    const length = v.getUint32(head + 20, true);
+    if (length) out[readCString(elf, namesOff + v.getUint32(head, true), 32)] = { off: v.getUint32(head + 16, true), size: length, head };
+  }
+  return out;
+}
+
+function readModel(raw) {
+  const notStock = "This isn't a stock A1X FOUR acoustic model (MDL_*.ZD2). Blendify writes new code into the effect, so it only accepts those.";
+  const start = findBytes(raw, new Uint8Array([0x7F, 0x45, 0x4C, 0x46]));
+  if (start < 0) throw new Error(notStock);
+  const elf = raw.subarray(start);
+  let sections, crc, knob, coeff, fir;
+  try {
+    sections = readSections(elf);
+    const { off, size } = sections[".text"];
+    const base = sections[".const"].off - CONST_BASE;
+    const v = view(elf);
+    const floats = (va, n) => Array.from({ length: n }, (_, i) => v.getFloat32(base + va + i * 4, true));
+    crc = crc32(elf, off, off + size) >>> 0;
+    if (size !== TEXT_SIZE || !sections[".rela.dyn"] || !sections[".dynamic"]) throw new Error();
+    knob = readCString(elf, base + KNOB_VA + 112, 12);
+    coeff = floats(COEFF_VA, 173);
+    coeff.splice(46, 33, ...floats(MODEL_VA, 33));
+    fir = floats(FIR_VA, 1024);
+  } catch {
+    throw new Error(notStock);
+  }
+  if (crc === TEXT_CRC_BLEND) throw new Error("This effect already has a Blend knob. Start from Zoom's original MDL_*.ZD2.");
+  const hit = findBytes(elf, enc.encode("g_firCoe_"));
+  const model = hit < 0 ? "" : readCString(elf, hit + 9, 16);
+  if (crc !== TEXT_CRC_STOCK || knob !== "Gain" || !Object.hasOwn(MODELS, model)) throw new Error(notStock);
+  return { start, sections, model, coeff, fir };
+}
+
+function suggestFileName(model) {
+  const stem = MODELS[model][0];
+  return stem + (stem.length > 3 ? "BLND" : "_BLND") + ".ZD2";
+}
+
+// AG MODEL on pedals that have it, otherwise FILTER
+function blendGroup(targetKey) {
+  return TARGETS[targetKey].groups.includes(0x14) ? 0x14 : 0x02;
+}
+
+function suggestBlendId(origId, group, usedIds) {
+  const base = ((group << 24) | 0x1000) >>> 0;
+  const seed = enc.encode(`${hex8(origId)}:blend:${hex2(group)}`);
+  let slot = (crc32(seed, 0, seed.length) >>> 0) % 0x7000;
+  for (let i = 0; i < 0x7000 && usedIds && usedIds.has(base + slot); i++) slot = (slot + 1) % 0x7000;
+  return base + slot;
+}
+
+const KNOB_TEXT = [
+  ["PRMJ", "ゲインを調節します。", "ダイレクト音とボディ音のバランスを調節します。"],
+  ["PRME", "Adjusts the gain.", "Adjusts the balance of direct and body sound."],
+];
+
+function replaceOnce(bytes, from, to) {
+  const at = findBytes(bytes, enc.encode(from));
+  if (at < 0) return bytes;
+  const a = enc.encode(from).length, b = enc.encode(to);
+  const out = new Uint8Array(bytes.length - a + b.length);
+  out.set(bytes.subarray(0, at));
+  out.set(b, at);
+  out.set(bytes.subarray(at + a), at + b.length);
+  return out;
+}
+
+function patchText(raw) {
+  for (const [tag, from, to] of KNOB_TEXT) {
+    let off = 0x80;
+    while (readCString(raw, off, 4) !== tag) {
+      off += 8 + readU32(raw, off + 4);
+      if (off >= raw.length - 16) throw new Error(`${tag} chunk not found.`);
+    }
+    const end = off + 8 + readU32(raw, off + 4);
+    const text = replaceOnce(replaceOnce(raw.subarray(off + 8, end), '"Gain"', '"Blend"'), from, to);
+    const out = new Uint8Array(raw.length - (end - off - 8) + text.length);
+    out.set(raw.subarray(0, off + 8));
+    writeU32(out, off + 4, text.length);
+    out.set(text, off + 8);
+    out.set(raw.subarray(end), off + 8 + text.length);
+    raw = out;
+  }
+  return raw;
+}
+
+function buildBlendZd2(raw, targetKey, newId, displayName) {
+  const { start, sections, model, coeff, fir } = readModel(raw);
+  const tgt = TARGETS[targetKey];
+  const group = blendGroup(targetKey);
+  const origId = readU32(raw, 0x60);
+  if ((newId >>> 24) !== group) throw new Error(`Effect ID top byte must match group 0x${hex2(group)}.`);
+  if (!idByte2Ok(newId, targetKey)) {
+    throw new Error(`Byte 2 of Effect ID must be ${tgt.idByte2.map(b => "0x" + hex2(b)).join(" or ")} for ${tgt.label}.`);
+  }
+  if (newId === origId) throw new Error("The new effect needs its own Effect ID, not the original's.");
+  const name = checkDisplayName((displayName || MODELS[model][1]).trim());
+
+  const { levels, best } = blendLevels(fir, coeff);
+  let out = new Uint8Array(raw);
+  const v = view(out);
+  const text = start + sections[".text"].off;
+  const base = start + sections[".const"].off - CONST_BASE;
+
+  // 1. Levels
+  for (let i = 0; i < 61; i++) {
+    const [a, b] = levels[Math.min(i, STEPS)];
+    v.setFloat32(base + BLEND_VA + i * 8, a, true);
+    v.setFloat32(base + BLEND_VA + i * 8 + 4, b, true);
+  }
+  // 2. Knob record
+  const knob = base + KNOB_VA + 112;
+  writePaddedAscii(out, knob, 12, "Blend");
+  writeU32(out, knob + 0x0C, BLEND_MAX);
+  writeU32(out, knob + 0x10, best);
+  writeU32(out, knob + 0x24, 0);
+  // 3. Code
+  for (const [off, word] of CODE) writeU32(out, text + off, word);
+  for (const [off, words] of BLOCK_HEADERS) {
+    let word = readU32(out, text + off);
+    for (const w of words) word &= ~((1 << (21 + w)) | (3 << (2 * w)));
+    writeU32(out, text + off, word >>> 0);
+  }
+  if (crc32(out, text, text + TEXT_SIZE) >>> 0 !== TEXT_CRC_BLEND) {
+    throw new Error("The patched code isn't what was tested. Nothing was saved.");
+  }
+  // 4. Input level
+  v.setFloat32(base + COEFF_VA + 172 * 4, 1, true);
+  // 5. Links
+  const rela = sections[".rela.dyn"], dyn = sections[".dynamic"];
+  const links = out.slice(start + rela.off, start + rela.off + rela.size);
+  let kept = 0;
+  out.fill(0, start + rela.off, start + rela.off + rela.size);
+  for (let p = 0; p < links.length; p += 12) {
+    if (DROP_RELOCS.includes(readU32(links, p))) continue;
+    out.set(links.subarray(p, p + 12), start + rela.off + kept);
+    kept += 12;
+  }
+  if (links.length - kept !== DROP_RELOCS.length * 12) throw new Error("The effect's link table isn't what was expected.");
+  writeU32(out, start + rela.head + 20, kept);
+  for (let p = start + dyn.off; p < start + dyn.off + dyn.size; p += 8) {
+    if (readU32(out, p) === 8) writeU32(out, p + 4, kept);
+  }
+  // 6. Name, target pedal, category and ID
+  writePaddedAscii(out, base + KNOB_VA + 56, 12, name);
+  writePaddedAscii(out, 0x64, 11, name);
+  for (const [rel, mask] of Object.entries(tgt.clearFlags || {})) out[0x0C + Number(rel)] &= ~mask & 0xFF;
+  for (const [rel, mask] of Object.entries(tgt.orFlags)) out[0x0C + Number(rel)] |= mask;
+  if (group !== raw[0x5F]) {
+    out[0x5F] = group;
+    writePaddedAscii(out, 0x6F, 11, GROUPS[group].name);
+    writePaddedAscii(out, findBytes(out, enc.encode("INFO")) + 12, 12, GROUPS[group].info);
+  }
+  writeU32(out, 0x60, newId);
+  // 7. Descriptions and checksum
+  out = patchText(out);
+  const crc = (crc32(out, 12, out.length - 16) ^ 0xFFFFFFFF) >>> 0;
+  writeU32(out, 8, crc);
+  return { out, crc, group, name, best, model };
+}
+
+// ---- Page ----
+
+let loaded = null;
+let flstIds = new Map();
+let flstSourceLabel = "";
+let savedIds = loadSavedIds();
+let userEditedId = false;
+
+const targetPedalSel = document.getElementById("targetPedal");
+
+for (const [key, tgt] of Object.entries(TARGETS)) {
+  const opt = document.createElement("option");
+  opt.value = key;
+  opt.textContent = tgt.label;
+  targetPedalSel.appendChild(opt);
+}
+
+function currentGroup() {
+  return blendGroup(targetPedalSel.value);
+}
+
+function currentBlendKey() {
+  return loaded ? `${hex8(loaded.origId)}:blend:${hex2(currentGroup())}` : "";
+}
+
+function buildBlockedIds(pairKey) {
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const blocked = new Set();
+  for (const [id, owner] of flstIds.entries()) {
+    if (!outUpper || owner.toUpperCase() !== outUpper) blocked.add(id);
+  }
+  for (const [id, info] of savedIds.entries()) {
+    if (!pairKey || info.key !== pairKey) blocked.add(id);
+  }
+  return blocked;
+}
+
+const TESTED = ["g1xfour", "ms50gp"];
+
+function refreshSuggestions() {
+  if (!loaded) return;
+  const targetKey = targetPedalSel.value;
+  const tgt = TARGETS[targetKey];
+  document.getElementById("blendBtn").textContent = tgt.requiresZic ? "Download Blend .ZD2 + .ZIC" : "Download Blend .ZD2";
+  document.getElementById("targetHint").textContent =
+    `Listed under ${GROUPS[currentGroup()].name}.${tgt.requiresZic ? " Includes a .ZIC icon." : ""}`;
+  const warnBox = document.getElementById("warnBox");
+  warnBox.textContent = `Not tested on ${tgt.label}. The acoustic models have only been tried on the G1X FOUR and MS-50G+.`;
+  warnBox.classList.toggle("hidden", TESTED.includes(targetKey));
+
+  if (!userEditedId) {
+    document.getElementById("newId").value = "0x" + hex8(suggestBlendId(loaded.origId, currentGroup(), buildBlockedIds(currentBlendKey())));
+  }
+  updateIdStatus();
+}
+
+function updateIdStatus() {
+  const st = document.getElementById("flstStatus");
+  const clearBtn = document.getElementById("clearHistoryBtn");
+  const clearFlstBtn = document.getElementById("clearFlstBtn");
+  const sumVal = document.getElementById("idSummaryVal");
+  const sumBadge = document.getElementById("idSummaryBadge");
+  if (savedIds.size) {
+    clearBtn.textContent = `Clear saved IDs (${savedIds.size})`;
+    clearBtn.classList.remove("hidden");
+  } else {
+    clearBtn.classList.add("hidden");
+  }
+  clearFlstBtn.classList.toggle("hidden", flstIds.size === 0);
+
+  const rawText = document.getElementById("newId").value.trim();
+  sumVal.textContent = rawText || "—";
+  const idVal = parseInt(rawText, 16) >>> 0;
+  if (Number.isNaN(idVal)) {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+    return;
+  }
+  const pairKey = currentBlendKey();
+  const srcLabel = flstSourceLabel || "FLST_SEQ.ZT2";
+
+  const outUpper = (document.getElementById("outFile").value.trim() || "").toUpperCase();
+  const flstOwner = flstIds.get(idVal);
+  if (flstOwner && outUpper && flstOwner.toUpperCase() === outUpper) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Already on ${srcLabel} (${flstOwner} — Install will replace it)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ On ${srcLabel} (will replace)`;
+  } else if (flstOwner) {
+    st.style.color = "var(--err)";
+    st.textContent = `⚠ Collides with ${flstOwner} in ${srcLabel}`;
+    sumBadge.style.color = "var(--err)";
+    sumBadge.textContent = `⚠ Collides in ${srcLabel}`;
+  } else if (savedIds.has(idVal) && savedIds.get(idVal).key !== pairKey) {
+    st.style.color = "var(--warn)";
+    st.textContent = `⚠ Previously used for ${savedIds.get(idVal).file}`;
+    sumBadge.style.color = "var(--warn)";
+    sumBadge.textContent = "⚠ Used before";
+  } else if (flstIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Free in ${srcLabel} (${flstIds.size} IDs checked)`;
+    sumBadge.style.color = "var(--ok)";
+    sumBadge.textContent = `✓ Free in ${srcLabel}`;
+  } else if (savedIds.size) {
+    st.style.color = "var(--ok)";
+    st.textContent = `✓ Clear of ${savedIds.size} saved ID${savedIds.size === 1 ? "" : "s"}`;
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+  } else {
+    st.textContent = "";
+    sumBadge.style.color = "var(--muted)";
+    sumBadge.textContent = "auto-checked on Install";
+  }
+}
+
+targetPedalSel.addEventListener("change", () => {
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+document.getElementById("newId").addEventListener("input", () => {
+  userEditedId = true;
+  updateIdStatus();
+});
+
+document.getElementById("outFile").addEventListener("input", () => {
+  refreshSuggestions();
+});
+
+document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+  savedIds = new Map();
+  try { localStorage.removeItem(USED_IDS_KEY); } catch {}
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+document.getElementById("clearFlstBtn").addEventListener("click", () => {
+  flstIds = new Map();
+  flstSourceLabel = "";
+  document.getElementById("flstInput").value = "";
+  userEditedId = false;
+  refreshSuggestions();
+});
+
+function loadFlstFile(f) {
+  if (!f) return;
+  f.arrayBuffer().then(buf => {
+    flstIds = parseFlstIds(new Uint8Array(buf));
+    flstSourceLabel = f.name || "FLST_SEQ.ZT2";
+    userEditedId = false;
+    refreshSuggestions();
+  });
+}
+
+const flstDrop = document.getElementById("flstDrop");
+const flstInput = document.getElementById("flstInput");
+flstDrop.addEventListener("click", () => flstInput.click());
+clickOnKey(flstDrop);
+flstInput.addEventListener("change", e => loadFlstFile(e.target.files[0]));
+["dragenter", "dragover"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  flstDrop.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); flstDrop.classList.remove("drag"); })
+);
+flstDrop.addEventListener("drop", e => {
+  const arr = Array.from(e.dataTransfer.files || []);
+  const f = arr.find(x => /\.zt2$/i.test(x.name)) || arr[0];
+  loadFlstFile(f);
+});
+
+function handleFile(file) {
+  file.arrayBuffer().then(buf => handleBytes(new Uint8Array(buf), file.name));
+}
+
+function handleBytes(raw, fileName) {
+  const errEl = document.getElementById("loadError");
+  const edEl = document.getElementById("editor");
+  errEl.classList.add("hidden");
+  document.getElementById("blendStatus").classList.add("hidden");
+
+  try {
+    if (raw.length < 0x80 || readCString(raw, 0, 4) !== "ZDLF") throw new Error("Not a valid .ZD2 (ZDLF) file.");
+    checkZd2(raw, fileName);
+    const info = readModel(raw);
+    const { best } = blendLevels(info.fir, info.coeff);
+    const origId = readU32(raw, 0x60);
+    loaded = { raw, fileName, origId, model: info.model };
+    userEditedId = false;
+
+    document.getElementById("meta").innerHTML =
+      `<span>File: <b>${escapeHtml(fileName)}</b></span>` +
+      `<span>Size: <b>${raw.length} B</b></span>` +
+      `<span>Name: <b>${escapeHtml(readCString(raw, 0x64, 11))}</b></span>` +
+      `<span>ID: <b>0x${hex8(origId)}</b></span>` +
+      `<span>Closest to stock: <b>Blend ${best}</b></span>`;
+    document.getElementById("displayName").value = MODELS[info.model][1];
+    document.getElementById("outFile").value = suggestFileName(info.model);
+    refreshSuggestions();
+    edEl.classList.remove("hidden");
+  } catch (e) {
+    loaded = null;
+    edEl.classList.add("hidden");
+    errEl.textContent = e.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function runBlendFromForm() {
+  const targetKey = targetPedalSel.value;
+  const newId = parseInt(document.getElementById("newId").value.trim(), 16);
+  if (Number.isNaN(newId)) throw new Error("Enter a valid hex Effect ID.");
+  const outFile = document.getElementById("outFile").value.trim() || suggestFileName(loaded.model);
+  if (outFile.toUpperCase() === loaded.fileName.toUpperCase()) throw new Error("Choose a different filename from the original's.");
+  const res = buildBlendZd2(loaded.raw, targetKey, newId >>> 0, document.getElementById("displayName").value);
+  const requiresZic = Boolean(TARGETS[targetKey].requiresZic);
+  return { ...res, outFile, targetKey, newId: newId >>> 0,
+    zicName: requiresZic ? ZoomMidi.companionName(outFile, "ZIC") : null,
+    zicBytes: requiresZic ? ZoomMidi.generateZic(res.name) : null };
+}
+
+document.getElementById("blendBtn").addEventListener("click", () => {
+  const stEl = document.getElementById("blendStatus");
+  if (!loaded) return;
+  try {
+    const { out, outFile, targetKey, group, newId, best, crc, zicName, zicBytes } = runBlendFromForm();
+    ZoomMidi.downloadBlob(out, outFile);
+    if (zicBytes) setTimeout(() => ZoomMidi.downloadBlob(zicBytes, zicName), 200);
+    savedIds.set(newId, { file: outFile, key: currentBlendKey() });
+    persistSavedIds(savedIds);
+    updateIdStatus();
+    stEl.className = "status ok";
+    stEl.textContent = `Downloaded ${outFile} (${out.length} B)${zicName ? ` + ${zicName}` : ""} · target=${TARGETS[targetKey].label} · group=${GROUPS[group].name} · id=0x${hex8(newId)} · Blend default=${best} · crc=0x${hex8(crc)}`;
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+  }
+  stEl.classList.remove("hidden");
+});
+
+const installPedalBtn = document.getElementById("installPedalBtn");
+if (!navigator.requestMIDIAccess) {
+  installPedalBtn.disabled = true;
+  installPedalBtn.title = "Direct USB WebMIDI install requires Chrome, Edge, or Opera.";
+}
+
+let installing = false;
+installPedalBtn.addEventListener("click", async () => {
+  const stEl = document.getElementById("blendStatus");
+  const progEl = document.getElementById("installProgress");
+  const barEl = document.getElementById("installProgressBar");
+  if (!loaded || installing) return;
+  installing = true;
+  installPedalBtn.disabled = true;
+  document.getElementById("blendBtn").disabled = true;
+  progEl.classList.remove("hidden");
+  barEl.style.width = "5%";
+  stEl.className = "status";
+  stEl.textContent = "Preparing the Blend copy...";
+  stEl.classList.remove("hidden");
+
+  try {
+    const { out, outFile, targetKey, group, zicBytes } = runBlendFromForm();
+    const res = await ZoomMidi.installEffectsToPedal(
+      [{ fileName: outFile, bytes: out, zicBytes }],
+      {
+        expectedTargetKey: targetKey,
+        includeZic: Boolean(TARGETS[targetKey].requiresZic),
+        autoRenumber: true,
+        verifyReadback: true,
+        onStatus: (msg) => { stEl.textContent = msg; },
+        onProgress: (pct) => { barEl.style.width = pct + "%"; },
+      }
+    );
+    const done = res.installed[0];
+    flstIds = new Map(ZoomMidi.flstEntries(res.flstParsed).map(e => [e.id >>> 0, e.effect]));
+    flstSourceLabel = res.identity ? res.identity.label : "connected pedal";
+    if (done.renumberedFrom !== null) {
+      document.getElementById("newId").value = ZoomMidi.hexId(done.id);
+    }
+    savedIds.set(done.id, { file: done.fileName, key: currentBlendKey() });
+    persistSavedIds(savedIds);
+    updateIdStatus();
+
+    const pedalLabel = res.identity ? `${res.identity.label}${res.identity.fw ? " (FW " + res.identity.fw + ")" : ""}` : res.portName;
+    const renumNote = done.renumberedFrom !== null ? ` (auto-renumbered from ${ZoomMidi.hexId(done.renumberedFrom)})` : "";
+    const zicNote = done.zicBytes ? ` + ${done.zicName}` : "";
+    const duNote = res.diskUsage ? ` · Flash: ${res.diskUsage.usedPct.toFixed(1)}% used (${Math.floor(res.diskUsage.avail / 1024)} KB free)` : "";
+    const bkNote = res.backupName ? ` · index backup: ${res.backupName}` : "";
+    const verb = done.replaced ? "Replaced" : "Installed";
+    stEl.className = "status ok";
+    stEl.textContent = `✓ ${verb} ${done.fileName}${zicNote} on ${pedalLabel} · group=${GROUPS[group].name} · id=${ZoomMidi.hexId(done.id)}${renumNote}${duNote}${bkNote}.`;
+  } catch (e) {
+    stEl.className = "status err";
+    stEl.textContent = e.message;
+  } finally {
+    setTimeout(() => progEl.classList.add("hidden"), 500);
+    installing = false;
+    installPedalBtn.disabled = !navigator.requestMIDIAccess;
+    document.getElementById("blendBtn").disabled = false;
+  }
+});
+
+function pickZd2File(fileList) {
+  const arr = Array.from(fileList || []);
+  const zd2s = arr.filter(f => /\.zd2$/i.test(f.name));
+  if (zd2s.length > 1) {
+    const ok = confirm(`You dropped ${zd2s.length} .ZD2 files. Blendify works on one effect at a time — load ${zd2s[0].name}?`);
+    if (!ok) return null;
+  }
+  return zd2s[0] || arr[0] || null;
+}
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("fileInput");
+drop.addEventListener("click", () => fileInput.click());
+clickOnKey(drop);
+fileInput.addEventListener("change", e => {
+  const f = pickZd2File(e.target.files);
+  if (f) handleFile(f);
+});
+["dragenter", "dragover"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.add("drag"); })
+);
+["dragleave", "drop"].forEach(evt =>
+  drop.addEventListener(evt, e => { e.preventDefault(); drop.classList.remove("drag"); })
+);
+drop.addEventListener("drop", e => {
+  const f = pickZd2File(e.dataTransfer.files);
+  if (f) handleFile(f);
+});
+
+
+try {
+  const incoming = sessionStorage.getItem("zoom_zd2_incoming_file_v1");
+  if (incoming) {
+    sessionStorage.removeItem("zoom_zd2_incoming_file_v1");
+    const { fileName, bytesBase64, targetKey } = JSON.parse(incoming);
+    if (TARGETS[targetKey]) targetPedalSel.value = targetKey;
+    if (fileName && bytesBase64) handleBytes(base64ToBytes(bytesBase64), fileName);
+  }
+} catch {}
+</script>
+</body>
+</html>

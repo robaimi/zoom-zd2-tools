@@ -261,6 +261,7 @@
   <nav class="nav">
     <a href="pedalize.html">Pedalize Effect</a>
     <a href="port.html">Cross-Load Effect</a>
+    <a href="blendify.html">Blendify Acoustic Model</a>
     <a href="loader.html" class="active">Effect Loader / Downloader</a>
   </nav>
 
@@ -550,6 +551,9 @@ function renderEffectsTable() {
     const pedalizeBtn = msPlus
       ? ""
       : `<button class="secondary sm" data-act="pedalize" ${hasFile ? "" : "disabled"} title="Download this .ZD2 from your pedal and open it in Pedalize Effect to bind one of its parameters to the expression pedal">Pedalize →</button>`;
+    const blendBtn = /^MDL_/i.test(r.effect)
+      ? `<button class="secondary sm" data-act="blendify" ${hasFile ? "" : "disabled"} title="Download this acoustic model from your pedal and open it in Blendify to make a copy with a Blend knob">Blendify →</button>`
+      : "";
     const dlTitle = msPlus
       ? "Download this .ZD2 (plus matching .ZIC/.ZIR if present) from your pedal"
       : "Download this .ZD2 effect file from your pedal to your computer";
@@ -565,12 +569,15 @@ function renderEffectsTable() {
       `<td><div class="fx-actions">` +
       `<button class="secondary sm" data-act="dl" ${hasFile ? "" : "disabled"} title="${dlTitle}">Download</button>` +
       pedalizeBtn +
+      blendBtn +
       `<button class="danger sm" data-act="del" title="${delTitle}">Uninstall</button>` +
       `</div></td>`;
     if (hasFile) {
       tr.querySelector('[data-act="dl"]').addEventListener("click", () => downloadEffectFromPedal(r.effect));
       const pBtn = tr.querySelector('[data-act="pedalize"]');
       if (pBtn) pBtn.addEventListener("click", () => handoffFromPedal(r.effect, "pedalize.html"));
+      const bBtn = tr.querySelector('[data-act="blendify"]');
+      if (bBtn) bBtn.addEventListener("click", () => handoffFromPedal(r.effect, "blendify.html"));
     }
     tr.querySelector('[data-act="del"]').addEventListener("click", () => uninstallEffectFromPedal(r.effect));
     tbody.appendChild(tr);
@@ -872,6 +879,7 @@ async function downloadEffectFromPedal(fileName) {
 async function handoffFromPedal(fileName, targetPage) {
   if (busy) return;
   setBusy(true);
+  let targetKey = null;
   try {
     const client = await connectPedal();
     setRowMsg(fileName, `Downloading ${fileName} for ${targetPage}...`);
@@ -879,11 +887,13 @@ async function handoffFromPedal(fileName, targetPage) {
       updatePedalPill(identity, client.input.name);
       const ok = await client.fileCheck(fileName);
       if (!ok) throw new Error(`${fileName} not found on pedal flash.`);
+      targetKey = identity && identity.key;
       return await client.fileDownload(fileName);
     });
     sessionStorage.setItem("zoom_zd2_incoming_file_v1", JSON.stringify({
       fileName,
       bytesBase64: bytesToBase64(data),
+      targetKey,
     }));
     window.location.href = targetPage;
   } catch (e) {
