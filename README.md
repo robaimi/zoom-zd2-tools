@@ -102,12 +102,14 @@ Use **Install to Pedal**, `loader.html`, [`zoom-zt2`](https://github.com/mungewe
 - **Unmodified A1X FOUR effects (FW 2.00):** `PARAEQ2`, `BAGGSEQ` and `ADVNR` work and survive a power cycle. `MDL_J45` and `MDL_314` work in `AG MODEL`, but the change is subtle ([why](FORMAT.md#other-things-that-differ-between-pedals)).
 - **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `Z_TRON` with their original IDs work, save in a patch and survive a power cycle. `MDL_RESO` works in another category.
 - **Acoustic models:** recorded sweeps through `MDL_D28`, `MDL_RESO` and `MDL_UPBS` show each body FIR running at the level its file sets.
+- **Blendify:** all 28 models recorded at Blend 0, the default and 100. The volume stays within 0.1 dB of bypass, except `MDL_J160` at 100 (-2.2 dB). Not tested: saving in a patch, power cycling, and installing from the page.
 - **Loader:** installing, downloading, and uninstalling and reinstalling `CHRM_WAH`, a known Zoom file with a wrong checksum (FW 2.00). The pedal refuses the filename `TS_BOOST.ZD2`, and the loader stops and says so.
 
 **MS-50G+ (FW 1.40)**
 
 - **Cross-loaded A1X FOUR effects:** `BAGGSEQ`, `MDL_J45` and `MDL_RESO` with generated icons.
 - **Acoustic models:** recorded sweeps through `MDL_J45` and `MDL_RESO` show each body FIR running at about the level its file sets.
+- **Blendify:** an earlier build with the same code and slightly different levels, all 28 models.
 - **Loader:** reading the index and sizes, downloading `.ZD2`, `.ZIC` and `.ZIR` files, and uninstalling and reinstalling an effect with its icon.
 
 **Restoring the index, both pedals:** the pedal's own backup, removing and re-adding an effect, and leaving out an uninstalled effect when the index can't be read. The unreadable index was simulated in the browser. A really damaged one hasn't been tested.

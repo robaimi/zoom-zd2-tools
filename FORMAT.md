@@ -165,7 +165,12 @@ This assumes that the compressors aren't working, which held at the levels teste
 
 **To check your own version:** with the target `g1xfour` and default settings, the checksum at `0x08` is `0x04696FBE` for `MDL_D28`, `0xCDE8F336` for `MDL_J45` and `0x93F1BACB` for `MDL_RESO`, starting from A1X FOUR files with `0x03` at `0x0C`.
 
-**Tested:** an earlier build with the same code, on all 28 models on both pedals. It had two small mistakes in the volume math. The version here isn't tested on a pedal yet.
+**Tested on the G1X FOUR** (firmware 2.00): all 28 models, recorded with the effect off and at Blend 0, the default and 100.
+
+- **Volume:** within 0.1 dB of bypass, except `J160` at 100 (-2.2 dB, as calculated).
+- **Tone:** within 0.1 dB of the calculation from 315 Hz to 10 kHz, and 0.5 dB from 100 to 250 Hz.
+- **MS-50G+:** an earlier build with the same code and slightly different levels ran on all 28 models.
+- **Not tested:** saving in a patch, power cycling, and playing loud enough for the compressors to work.
 
 ## Effect IDs
 
